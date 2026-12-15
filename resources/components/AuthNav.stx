@@ -1,0 +1,82 @@
+<script server>
+import { config } from '@stacksjs/config'
+
+const appName = config.app.name || 'My App'
+</script>
+
+<script client>
+import { useAuth } from '@stacksjs/defaults/functions/auth'
+
+const { checkAuthentication, isAuthenticated, logout, user } = useAuth()
+const isSigningOut = state(false)
+const authReady = state(false)
+
+const displayName = derived(() => user.value?.name || user.value?.email || 'Account')
+
+onMount(async () => {
+  try {
+    await checkAuthentication()
+  }
+  finally {
+    authReady.set(true)
+  }
+})
+
+async function handleLogout(): Promise<void> {
+  if (isSigningOut()) return
+  isSigningOut.set(true)
+  try {
+    await logout()
+    navigate('/', { replace: true, reload: true })
+  }
+  finally {
+    isSigningOut.set(false)
+  }
+}
+</script>
+
+<header class="bg-white/80 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 backdrop-blur">
+  <nav
+    aria-label="Primary"
+    class="flex items-center justify-between mx-auto px-6 h-14 max-w-4xl"
+  >
+    <a
+      href="/"
+      class="font-semibold text-neutral-900 tracking-tight dark:text-neutral-100"
+    >{{ appName }}</a>
+
+    <div
+      :show="authReady() && isAuthenticated.value"
+      x-no-cloak
+      class="flex gap-4 items-center text-sm"
+    >
+      <a
+        href="/home"
+        class="text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white"
+      >Home</a>
+      <span class="hidden sm:inline text-neutral-500 dark:text-neutral-400">{{ displayName() }}</span>
+      <button
+        type="button"
+        :disabled="isSigningOut()"
+        @click="handleLogout"
+        class="px-3 py-1.5 font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-300 rounded-md dark:border-neutral-700 disabled:opacity-50 transition-colors"
+      >
+        {{ isSigningOut() ? 'Signing out...' : 'Log out' }}
+      </button>
+    </div>
+
+    <div
+      :show="!authReady() || !isAuthenticated.value"
+      class="flex gap-3 items-center text-sm"
+    >
+      <a
+        href="/login"
+        class="px-3 py-1.5 font-medium text-neutral-700 dark:text-neutral-200 hover:text-neutral-900 dark:hover:text-white"
+      >Log in</a>
+      <a
+        href="/register"
+        class="px-3 py-1.5 font-medium text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-100 rounded-md transition-colors"
+      >Register</a>
+    </div>
+  </nav>
+</header>

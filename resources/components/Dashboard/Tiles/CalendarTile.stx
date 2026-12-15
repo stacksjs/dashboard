@@ -1,0 +1,17 @@
+{{-- CalendarTile: Upcoming meetings & milestones with live countdown pills. --}}
+<script server>
+const data = $props.data ?? {}
+const events = Array.isArray(data.events) ? data.events.slice(0, 4) : []
+</script>
+
+<View class="flex-1 flex flex-col gap-2.5 justify-between">
+  @foreach(events as ev)
+    <View class="flex flex-row items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/5">
+      <View class="flex flex-col min-w-0 flex-1">
+        <Text class="text-xs tvos:text-lg font-semibold text-white truncate" numberOfLines="1">{{ ev.title }}</Text>
+        <Text class="text-[11px] tvos:text-sm text-slate-400">{{ ev.time }} · {{ ev.location }}</Text>
+      </View>
+      <Badge tone="{{ ev.live ? 'operational' : 'info' }}" label="{{ ev.startsIn }}" />
+    </View>
+  @endforeach
+</View>

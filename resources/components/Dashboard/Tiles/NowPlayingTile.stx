@@ -1,0 +1,30 @@
+{{-- NowPlayingTile: Office / Studio now-playing music tile with animated progress bar. --}}
+<script server>
+const data = $props.data ?? {}
+const track = data.track ?? 'Nothing Playing'
+const artist = data.artist ?? 'Studio Audio'
+const album = data.album ?? ''
+const progressPct = Number(data.progressPct ?? 50)
+const elapsed = data.elapsed ?? '0:00'
+const duration = data.duration ?? '0:00'
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-3">
+  <View class="flex flex-row items-center gap-3">
+    <View class="w-12 h-12 tvos:w-16 tvos:h-16 rounded-xl bg-indigo-500/20 border border-indigo-400/30 items-center justify-center">
+      <Icon symbol="music.note" class="text-indigo-300 text-xl tvos:text-3xl" />
+    </View>
+    <View class="flex flex-col min-w-0 flex-1">
+      <Text class="text-sm tvos:text-xl font-semibold text-white truncate" numberOfLines="1">{{ track }}</Text>
+      <Text class="text-xs tvos:text-base text-slate-400 truncate" numberOfLines="1">{{ artist }} · {{ album }}</Text>
+    </View>
+  </View>
+
+  <View class="flex flex-col gap-1.5">
+    <ProgressBar value="{{ progressPct }}" max="100" color="#6366f1" height="5" />
+    <View class="flex flex-row items-center justify-between">
+      <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-slate-400">{{ elapsed }}</Text>
+      <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-slate-400">{{ duration }}</Text>
+    </View>
+  </View>
+</View>

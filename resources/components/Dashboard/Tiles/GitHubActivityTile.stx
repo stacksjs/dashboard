@@ -1,0 +1,35 @@
+{{-- GitHubActivityTile: Open PRs, CI status pills, release tag, and native SVG velocity sparkline. --}}
+<script server>
+const data = $props.data ?? {}
+const repo = data.repo ?? 'stacksjs/stacks'
+const stars = data.stars ?? 4820
+const openPrs = data.openPrs ?? 0
+const latestRelease = data.latestRelease ?? 'v0.75'
+const prs = Array.isArray(data.prs) ? data.prs.slice(0, 4) : []
+const velocity = Array.isArray(data.velocity) ? data.velocity : [18, 24, 21, 32, 29, 41, 38, 47]
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-3">
+  <View class="flex flex-row items-center justify-between">
+    <View class="flex flex-col">
+      <Text class="text-base tvos:text-2xl font-semibold text-white">{{ repo }}</Text>
+      <Text class="text-xs tvos:text-base text-slate-400 font-mono tabular-nums">{{ stars }} ★ · {{ openPrs }} open PRs · {{ latestRelease }}</Text>
+    </View>
+    <View class="w-36 tvos:w-56">
+      <Sparkline id="gh-velocity" values="{{ velocity }}" color="#6366f1" height="40" />
+    </View>
+  </View>
+
+  <View class="flex flex-col gap-2">
+    @foreach(prs as pr)
+      <View class="flex flex-row items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white/5">
+        <View class="flex flex-row items-center gap-2 min-w-0 flex-1">
+          <StatusDot status="{{ pr.checks === 'passing' ? 'operational' : 'degraded' }}" pulse="{{ pr.checks !== 'passing' }}" size="7" />
+          <Text class="text-xs tvos:text-lg font-mono text-indigo-300">#{{ pr.number }}</Text>
+          <Text class="text-xs tvos:text-lg text-slate-100 truncate flex-1" numberOfLines="1">{{ pr.title }}</Text>
+        </View>
+        <Text class="text-[11px] tvos:text-sm font-mono text-slate-400">{{ pr.author }} · {{ pr.updated }}</Text>
+      </View>
+    @endforeach
+  </View>
+</View>

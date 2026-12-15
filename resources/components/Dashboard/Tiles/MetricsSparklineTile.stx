@@ -1,0 +1,16 @@
+{{-- MetricsSparklineTile: Hero KPI StatValue + gradient-filled native SVG Sparkline. --}}
+<script server>
+const data = $props.data ?? {}
+const label = data.label ?? 'Metric'
+const value = data.value ?? '—'
+const unit = data.unit ?? ''
+const delta = data.delta ?? ''
+const trend = data.trend ?? 'up'
+const series = Array.isArray(data.series) ? data.series : [20, 24, 22, 29, 34, 38]
+const color = trend === 'down' ? '#f43f5e' : '#10b981'
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-2">
+  <StatValue label="{{ label }}" value="{{ value }}" unit="{{ unit }}" delta="{{ delta }}" trend="{{ trend }}" />
+  <Sparkline id="kpi-series" values="{{ series }}" color="{{ color }}" height="52" />
+</View>

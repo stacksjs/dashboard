@@ -1,0 +1,25 @@
+{{-- EcosystemDownloadsTile: Stacks ecosystem package downloads (@stacksjs/stx, craft-native, buddy, ts-css) + trend sparkline. --}}
+<script server>
+const data = $props.data ?? {}
+const totalMonthly = data.totalMonthly ?? '1.42M'
+const delta = data.delta ?? '+24.8%'
+const packages = Array.isArray(data.packages) ? data.packages.slice(0, 4) : []
+const series = Array.isArray(data.series) ? data.series : [820, 910, 980, 1050, 1180, 1290, 1420]
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-2">
+  <View class="flex flex-row items-end justify-between gap-2">
+    <StatValue label="30d Downloads" value="{{ totalMonthly }}" delta="{{ delta }}" trend="up" />
+    <View class="w-28 tvos:w-44">
+      <Sparkline id="eco-downloads" values="{{ series }}" color="#10b981" height="38" />
+    </View>
+  </View>
+  <View class="flex flex-row items-center justify-between gap-2 pt-2 border-t border-white/10">
+    @foreach(packages as pkg)
+      <View class="flex flex-col">
+        <Text class="text-[10px] tvos:text-sm font-mono text-slate-400">{{ pkg.name }}</Text>
+        <Text class="text-xs tvos:text-base font-bold font-mono tabular-nums text-emerald-300">{{ pkg.downloads }}</Text>
+      </View>
+    @endforeach
+  </View>
+</View>

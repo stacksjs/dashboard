@@ -1,0 +1,21 @@
+{{-- DeployFeedTile: Live production deployment history with branch, SHA, and duration. --}}
+<script server>
+const data = $props.data ?? {}
+const deploys = Array.isArray(data.deploys) ? data.deploys.slice(0, 4) : []
+</script>
+
+<View class="flex-1 flex flex-col gap-2 justify-between">
+  @foreach(deploys as dep)
+    <View class="flex flex-row items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/5">
+      <View class="flex flex-col min-w-0 flex-1">
+        <View class="flex flex-row items-center gap-2">
+          <StatusDot status="{{ dep.status }}" size="7" />
+          <Text class="text-sm tvos:text-lg font-semibold text-white">{{ dep.app }}</Text>
+          <Badge tone="info" label="{{ dep.env }}" />
+        </View>
+        <Text class="text-[11px] tvos:text-sm font-mono text-slate-400 mt-0.5">{{ dep.sha }} · {{ dep.duration }} · {{ dep.ago }}</Text>
+      </View>
+      <Badge tone="{{ dep.status }}" label="{{ dep.status === 'operational' ? 'Live' : dep.status }}" />
+    </View>
+  @endforeach
+</View>

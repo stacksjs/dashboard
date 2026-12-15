@@ -1,0 +1,39 @@
+{{-- IssuesTicketsTile: Open tickets, closed today, new issues today, and live triage queue. --}}
+<script server>
+const data = $props.data ?? {}
+const openCount = data.open ?? 42
+const closedToday = data.closedToday ?? 19
+const newToday = data.newToday ?? 7
+const netDelta = data.netDelta ?? '-12 net'
+const recent = Array.isArray(data.recent) ? data.recent.slice(0, 2) : []
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-2">
+  <View class="flex flex-row items-center justify-between gap-2">
+    <View class="flex flex-col">
+      <Text class="text-[10px] tvos:text-sm uppercase tracking-wider text-slate-400">Open</Text>
+      <Text class="text-2xl tvos:text-4xl font-bold font-mono tabular-nums text-white">{{ openCount }}</Text>
+    </View>
+    <View class="flex flex-col">
+      <Text class="text-[10px] tvos:text-sm uppercase tracking-wider text-emerald-400">Closed Today</Text>
+      <Text class="text-2xl tvos:text-4xl font-bold font-mono tabular-nums text-emerald-400">{{ closedToday }}</Text>
+    </View>
+    <View class="flex flex-col">
+      <Text class="text-[10px] tvos:text-sm uppercase tracking-wider text-amber-400">New Today</Text>
+      <Text class="text-2xl tvos:text-4xl font-bold font-mono tabular-nums text-amber-300">{{ newToday }}</Text>
+    </View>
+    <Badge tone="operational" label="{{ netDelta }}" />
+  </View>
+  <View class="flex flex-col gap-1 pt-1.5 border-t border-white/10">
+    @foreach(recent as ticket)
+      <View class="flex flex-row items-center justify-between gap-2">
+        <View class="flex flex-row items-center gap-1.5 min-w-0 flex-1">
+          <StatusDot status="{{ ticket.state === 'closed' ? 'operational' : 'degraded' }}" pulse="false" size="6" />
+          <Text class="text-[11px] tvos:text-sm font-mono text-indigo-300">{{ ticket.id }}</Text>
+          <Text class="text-xs tvos:text-base text-slate-200 truncate flex-1" numberOfLines="1">{{ ticket.title }}</Text>
+        </View>
+        <Text class="text-[10px] tvos:text-sm font-mono text-slate-500">{{ ticket.assignee }}</Text>
+      </View>
+    @endforeach
+  </View>
+</View>

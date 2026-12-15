@@ -1,0 +1,29 @@
+{{-- UptimeStatusTile: Service health matrix with GPU-pulsing status dots, latency ms, and SLA bar. --}}
+<script server>
+const data = $props.data ?? {}
+const overall = data.overall ?? 'operational'
+const avgLatencyMs = data.avgLatencyMs ?? 38
+const uptimePct = data.uptimePct ?? 99.98
+const monitors = Array.isArray(data.monitors) ? data.monitors.slice(0, 4) : []
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-2">
+  <View class="flex flex-row items-center justify-between">
+    <Badge tone="{{ overall }}" label="{{ overall === 'operational' ? 'All Systems Operational' : overall.toUpperCase() }}" />
+    <Text class="text-xs tvos:text-base font-mono tabular-nums text-emerald-400">{{ uptimePct }}% · {{ avgLatencyMs }}ms</Text>
+  </View>
+
+  <View class="flex flex-col gap-1.5">
+    @foreach(monitors as m)
+      <View class="flex flex-row items-center justify-between py-1">
+        <View class="flex flex-row items-center gap-2">
+          <StatusDot status="{{ m.status }}" size="7" />
+          <Text class="text-xs tvos:text-lg text-slate-200">{{ m.name }}</Text>
+        </View>
+        <Text class="text-xs tvos:text-base font-mono tabular-nums text-slate-400">{{ m.latencyMs }} ms</Text>
+      </View>
+    @endforeach
+  </View>
+
+  <ProgressBar value="{{ uptimePct }}" max="100" color="#10b981" height="5" />
+</View>

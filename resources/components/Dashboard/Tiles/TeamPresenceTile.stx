@@ -1,0 +1,20 @@
+{{-- TeamPresenceTile: Modernized Spatie team member presence & focus status. --}}
+<script server>
+const data = $props.data ?? {}
+const members = Array.isArray(data.members) ? data.members.slice(0, 5) : []
+</script>
+
+<View class="flex-1 flex flex-col gap-2.5 justify-between">
+  @foreach(members as member)
+    <View class="flex flex-row items-center justify-between gap-2 py-1.5 border-b border-white/5">
+      <View class="flex flex-col min-w-0">
+        <View class="flex flex-row items-center gap-2">
+          <StatusDot status="{{ member.tone }}" pulse="{{ member.tone === 'operational' }}" size="7" />
+          <Text class="text-sm tvos:text-lg font-semibold text-white">{{ member.name }}</Text>
+        </View>
+        <Text class="text-[11px] tvos:text-sm text-slate-400 truncate">{{ member.note }}</Text>
+      </View>
+      <Badge tone="{{ member.tone }}" label="{{ member.status }}" />
+    </View>
+  @endforeach
+</View>
