@@ -1,0 +1,21 @@
+import { route } from '@stacksjs/router'
+import { handleDashboardApiRequest } from '../Dashboard/ApiHandler'
+import { openDashboardDb, seedDashboardDatabase } from '../Dashboard/Database'
+
+// Ensure local SQLite DB & turnkey boards are ready on embedded macOS Agent boot.
+seedDashboardDatabase(openDashboardDb())
+
+route.get('/api/health', req => handleDashboardApiRequest(req))
+route.get('/api/tile-definitions', req => handleDashboardApiRequest(req))
+route.get('/api/boards', req => handleDashboardApiRequest(req))
+route.get('/api/boards/:slug', req => handleDashboardApiRequest(req))
+route.patch('/api/boards/:slug', req => handleDashboardApiRequest(req))
+route.get('/api/boards/:slug/stream', req => handleDashboardApiRequest(req))
+route.post('/api/boards/:slug/refresh', req => handleDashboardApiRequest(req))
+route.post('/api/boards/:slug/tiles/:key/refresh', req => handleDashboardApiRequest(req))
+route.patch('/api/tiles/:id/position', req => handleDashboardApiRequest(req))
+route.post('/api/tiles/:key/push', req => handleDashboardApiRequest(req))
+route.post('/api/integrations', req => handleDashboardApiRequest(req))
+route.post('/api/tv/pair/start', req => handleDashboardApiRequest(req))
+route.get('/api/tv/pair/:code/status', req => handleDashboardApiRequest(req))
+route.post('/api/tv/pair/:code/confirm', req => handleDashboardApiRequest(req))
