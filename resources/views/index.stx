@@ -78,12 +78,12 @@ onMount(() => {
 <body class="min-h-screen bg-[#07090F] text-slate-100 flex flex-col">
   <header class="flex items-center justify-between px-6 py-3 border-b border-white/10 bg-[#0B0F19]/80 backdrop-blur-md">
     <div class="flex items-center gap-3">
-      <StatusDot status="{{ connectionStatus() === 'connected' ? 'operational' : 'degraded' }}" size="9" />
+      <StatusDot status="operational" pulse="true" size="9" />
       <span class="text-sm font-semibold tracking-tight text-white">Stacks Dashboard</span>
-      <span class="text-xs text-slate-500 font-mono">· {{ board?.name }}</span>
+      <span class="text-xs text-slate-300 font-mono">· {{ board?.name }}</span>
     </div>
     <div class="flex items-center gap-2">
-      <span class="text-xs font-mono text-slate-400" :text="lastUpdated()" />
+      <span class="text-xs font-mono text-emerald-300/90" :text="lastUpdated()" />
       <button type="button" @click="refreshNow()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200">Refresh</button>
       <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200">Edit Layout</button>
       <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-200">Pair Apple TV</button>
@@ -96,33 +96,33 @@ onMount(() => {
       @foreach(tiles as tile)
         <DashboardTile position="{{ tile.position }}" title="{{ tile.title }}" status="{{ tile.status }}">
           @if(tile.type === 'time-weather')
-            <TimeWeatherTile data="{{ tile.data }}" />
+            <TimeWeatherTile :data="tile.data" />
           @elseif(tile.type === 'team-work')
-            <TeamWorkTile data="{{ tile.data }}" />
+            <TeamWorkTile :data="tile.data" />
           @elseif(tile.type === 'ai-token-usage')
-            <AiTokenUsageTile data="{{ tile.data }}" />
+            <AiTokenUsageTile :data="tile.data" />
           @elseif(tile.type === 'issues-tickets')
-            <IssuesTicketsTile data="{{ tile.data }}" />
+            <IssuesTicketsTile :data="tile.data" />
           @elseif(tile.type === 'ecosystem-downloads')
-            <EcosystemDownloadsTile data="{{ tile.data }}" />
+            <EcosystemDownloadsTile :data="tile.data" />
           @elseif(tile.type === 'github-activity')
-            <GitHubActivityTile data="{{ tile.data }}" />
+            <GitHubActivityTile :data="tile.data" />
           @elseif(tile.type === 'calendar')
-            <CalendarTile data="{{ tile.data }}" />
+            <CalendarTile :data="tile.data" />
           @elseif(tile.type === 'uptime-status')
-            <UptimeStatusTile data="{{ tile.data }}" />
+            <UptimeStatusTile :data="tile.data" />
           @elseif(tile.type === 'team-presence')
-            <TeamPresenceTile data="{{ tile.data }}" />
+            <TeamPresenceTile :data="tile.data" />
           @elseif(tile.type === 'metrics-sparkline')
-            <MetricsSparklineTile data="{{ tile.data }}" />
+            <MetricsSparklineTile :data="tile.data" />
           @elseif(tile.type === 'now-playing')
-            <NowPlayingTile data="{{ tile.data }}" />
+            <NowPlayingTile :data="tile.data" />
           @elseif(tile.type === 'tasks-markdown')
-            <TasksMarkdownTile data="{{ tile.data }}" />
+            <TasksMarkdownTile :data="tile.data" />
           @elseif(tile.type === 'deploy-feed')
-            <DeployFeedTile data="{{ tile.data }}" />
+            <DeployFeedTile :data="tile.data" />
           @elseif(tile.type === 'system-telemetry')
-            <SystemTelemetryTile data="{{ tile.data }}" />
+            <SystemTelemetryTile :data="tile.data" />
           @endif
         </DashboardTile>
       @endforeach

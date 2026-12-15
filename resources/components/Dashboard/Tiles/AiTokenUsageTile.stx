@@ -12,7 +12,7 @@ const series = Array.isArray(data.series) ? data.series : [8.2, 9.5, 11.1, 10.4,
   <View class="flex flex-row items-end justify-between gap-2">
     <StatValue label="Tokens Today" value="{{ totalTokens }}" unit="{{ totalCost }}" delta="{{ delta }}" trend="up" />
     <View class="w-28 tvos:w-44">
-      <Sparkline id="ai-tokens" values="{{ series }}" color="#818cf8" height="42" />
+      <Sparkline id="ai-tokens" :values="series" color="#818cf8" height="42" />
     </View>
   </View>
 

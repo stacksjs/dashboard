@@ -11,7 +11,7 @@ const series = Array.isArray(data.series) ? data.series : [820, 910, 980, 1050, 
   <View class="flex flex-row items-end justify-between gap-2">
     <StatValue label="30d Downloads" value="{{ totalMonthly }}" delta="{{ delta }}" trend="up" />
     <View class="w-28 tvos:w-44">
-      <Sparkline id="eco-downloads" values="{{ series }}" color="#10b981" height="38" />
+      <Sparkline id="eco-downloads" :values="series" color="#10b981" height="38" />
     </View>
   </View>
   <View class="flex flex-row items-center justify-between gap-2 pt-2 border-t border-white/10">

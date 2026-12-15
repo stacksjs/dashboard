@@ -75,19 +75,28 @@ async function confirmTv(): Promise<void> {
   <main class="max-w-5xl mx-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
     <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
       <h2 class="text-base font-semibold text-white">Board Theme &amp; Auto-Rotation</h2>
-      <p class="text-xs text-slate-400">Matches Spatie Laravel Dashboard's 4 theme modes (`auto` uses NOAA sunrise/sunset coordinates).</p>
-      <select x-model="selectedBoard" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
-        @foreach(boards as b)
-          <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
-        @endforeach
-      </select>
-      <select x-model="themeMode" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
-        <option value="auto">Auto (Solar Sunrise / Sunset)</option>
-        <option value="dark">Dark (Always Obsidian)</option>
-        <option value="light">Light (Always Studio)</option>
-        <option value="device">Device (Follow OS)</option>
-      </select>
-      <input x-model.number="rotationSec" type="number" min="0" placeholder="Auto-rotate seconds (0 = off)" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      <p class="text-xs text-slate-400">Matches Spatie Laravel Dashboard's 4 theme modes (<code class="font-mono text-indigo-300">auto</code> uses NOAA sunrise/sunset coordinates).</p>
+      <label class="flex flex-col gap-1.5 text-xs text-slate-400">
+        <span>Active Board</span>
+        <select x-model="selectedBoard" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+          @foreach(boards as b)
+            <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
+          @endforeach
+        </select>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs text-slate-400">
+        <span>Theme Mode</span>
+        <select x-model="themeMode" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+          <option value="auto">Auto (Solar Sunrise / Sunset)</option>
+          <option value="dark">Dark (Always Obsidian)</option>
+          <option value="light">Light (Always Studio)</option>
+          <option value="device">Device (Follow OS)</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs text-slate-400">
+        <span>Auto-Rotate Interval (seconds, 0 = off)</span>
+        <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      </label>
       <button type="button" @click="saveBoardTheme()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Save Board Settings</button>
     </section>
 
@@ -112,9 +121,9 @@ async function confirmTv(): Promise<void> {
     </section>
 
     <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-3">
-      <h2 class="text-base font-semibold text-white">Webhook Live Push (`curl`)</h2>
+      <h2 class="text-base font-semibold text-white">Webhook Live Push (<code class="font-mono text-indigo-300 text-sm">curl</code>)</h2>
       <p class="text-xs text-slate-400">Push any live KPI or deployment event to any tile — Web, macOS AppKit, and Apple TV update in &lt;50ms over SSE.</p>
-      <pre class="p-3 rounded-xl bg-black/50 border border-white/10 text-[11px] font-mono text-indigo-200 overflow-x-auto">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
+      <pre class="p-3 rounded-xl bg-black/50 border border-white/10 text-[11px] font-mono text-indigo-200 whitespace-pre-wrap break-all overflow-x-auto">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
   -H 'Content-Type: application/json' \
   -d '{"board":"studio","data":{"label":"Edge Throughput","value":"54.1k","unit":"req/m","delta":"+18%","trend":"up"}}'</pre>
       <p class="text-xs text-slate-500">{{ definitions.length }} registered tile types · Create new ones via <code class="font-mono text-slate-300">bun run make:tile MyMetric</code></p>

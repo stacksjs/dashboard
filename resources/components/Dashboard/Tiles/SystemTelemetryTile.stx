@@ -23,7 +23,7 @@ const loadSeries = Array.isArray(data.loadSeries) ? data.loadSeries : [18, 22, 1
     </View>
   </View>
   <View class="flex flex-col gap-1">
-    <BarChart values="{{ loadSeries }}" color="#334155" activeColor="#6366f1" height="44" />
+    <BarChart :values="loadSeries" color="#334155" activeColor="#6366f1" height="44" />
     <Text class="text-[11px] tvos:text-sm font-mono text-slate-400 text-right">Uptime: {{ uptimeHours }}h</Text>
   </View>
 </View>

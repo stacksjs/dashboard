@@ -16,7 +16,7 @@ const velocity = Array.isArray(data.velocity) ? data.velocity : [18, 24, 21, 32,
       <Text class="text-xs tvos:text-base text-slate-400 font-mono tabular-nums">{{ stars }} ★ · {{ openPrs }} open PRs · {{ latestRelease }}</Text>
     </View>
     <View class="w-36 tvos:w-56">
-      <Sparkline id="gh-velocity" values="{{ velocity }}" color="#6366f1" height="40" />
+      <Sparkline id="gh-velocity" :values="velocity" color="#6366f1" height="40" />
     </View>
   </View>
 

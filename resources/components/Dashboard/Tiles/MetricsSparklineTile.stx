@@ -12,5 +12,5 @@ const color = trend === 'down' ? '#f43f5e' : '#10b981'
 
 <View class="flex-1 flex flex-col justify-between gap-2">
   <StatValue label="{{ label }}" value="{{ value }}" unit="{{ unit }}" delta="{{ delta }}" trend="{{ trend }}" />
-  <Sparkline id="kpi-series" values="{{ series }}" color="{{ color }}" height="52" />
+  <Sparkline id="kpi-series" :values="series" color="{{ color }}" height="52" />
 </View>

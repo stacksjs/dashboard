@@ -41,5 +41,5 @@ const velocity = Array.isArray(data.velocity) ? data.velocity : [4, 7, 6, 9, 11,
     @endforeach
   </View>
 
-  <Sparkline id="work-{{ person }}" values="{{ velocity }}" color="{{ accent }}" height="36" />
+  <Sparkline id="work-{{ person }}" :values="velocity" color="{{ accent }}" height="36" />
 </View>
