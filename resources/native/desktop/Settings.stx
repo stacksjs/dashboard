@@ -1,0 +1,37 @@
+{{-- Settings.stx: Native macOS AppKit Settings for Stacks Dashboard. --}}
+<script client>
+const serverUrl = state('http://127.0.0.1:3280')
+const pairCode = state('')
+const notice = state('')
+
+async function confirmTvPairing(): Promise<void> {
+  const code = pairCode().trim().toUpperCase()
+  if (!code) return
+  try {
+    const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boardSlug: 'studio' }),
+    })
+    const body = await res.json() as { ok?: boolean; error?: string }
+    notice.set(body.ok ? 'Apple TV paired to Studio Wallboard!' : (body.error || 'Pairing failed'))
+  }
+  catch {
+    notice.set('Could not reach Dashboard API')
+  }
+}
+</script>
+
+<View class="flex-1 flex-col bg-[#07090F] p-6 gap-5">
+  <Text class="text-[20px] font-semibold text-white">Stacks Dashboard Settings</Text>
+  <View class="flex-col gap-2 p-4 rounded-2xl bg-[#10141F] border border-white/10">
+    <Text class="text-[12px] font-semibold text-slate-400 uppercase">Dashboard Server URL</Text>
+    <TextInput :value="serverUrl()" placeholder="http://127.0.0.1:3280" />
+  </View>
+  <View class="flex-col gap-3 p-4 rounded-2xl bg-[#10141F] border border-white/10">
+    <Text class="text-[12px] font-semibold text-slate-400 uppercase">Pair Apple TV (6-Character Code)</Text>
+    <TextInput :value="pairCode()" placeholder="ABCD12" />
+    <Button title="Confirm Apple TV Pairing" @click="confirmTvPairing()" />
+    <Text :if="notice()" class="text-[12px] text-emerald-400" :text="notice()" />
+  </View>
+</View>

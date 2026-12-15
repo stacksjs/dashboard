@@ -1,0 +1,84 @@
+@extends('default')
+@section('content')
+<script server>
+import { config } from '@stacksjs/config'
+
+const appName = config.app.name || 'My App'
+</script>
+
+<script client>
+import { useAuth } from '@stacksjs/defaults/functions/auth'
+
+const { checkAuthentication, isAuthenticated, logout, user } = useAuth()
+const isChecking = state(true)
+const isSigningOut = state(false)
+
+const userName = derived(() => user.value?.name || user.value?.email || 'there')
+const userEmail = derived(() => user.value?.email || '')
+
+onMount(async () => {
+  try {
+    const ok = await checkAuthentication()
+    if (!ok) {
+      navigate('/login?next=/home', { replace: true })
+      return
+    }
+  }
+  finally {
+    isChecking.set(false)
+  }
+})
+
+async function handleLogout(): Promise<void> {
+  if (isSigningOut()) return
+  isSigningOut.set(true)
+  try {
+    await logout()
+    navigate('/', { replace: true, reload: true })
+  }
+  finally {
+    isSigningOut.set(false)
+  }
+}
+</script>
+
+<div class="mx-auto px-6 py-16 max-w-2xl">
+  <div
+    :show="isChecking()"
+    class="text-neutral-500 text-sm dark:text-neutral-400"
+  >
+    Checking your session...
+  </div>
+
+  <div
+    :show="!isChecking() && isAuthenticated.value"
+    x-no-cloak
+    class="p-8 bg-white dark:bg-neutral-900 border border-neutral-200 rounded-xl dark:border-neutral-800 shadow-sm"
+  >
+    <p class="font-medium text-emerald-600 text-sm dark:text-emerald-400">You are logged in</p>
+    <h1 class="mt-2 font-semibold text-3xl tracking-tight">Welcome back, {{ userName() }}</h1>
+    <p class="mt-3 text-neutral-600 text-sm dark:text-neutral-300">
+      Signed in to <span class="font-medium">{{ appName }}</span>
+      <span
+        :show="Boolean(userEmail())"
+        x-no-cloak
+      > as <code class="px-1.5 py-0.5 bg-neutral-100 dark:bg-neutral-800 rounded">{{ userEmail() }}</code></span>.
+    </p>
+
+    <div class="flex flex-wrap gap-3 mt-8">
+      <a
+        href="/"
+        class="px-4 py-2 font-medium text-neutral-700 text-sm dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-300 rounded-lg dark:border-neutral-700 transition-colors"
+      >Back to welcome</a>
+      <button
+        type="button"
+        :disabled="isSigningOut()"
+        @click="handleLogout"
+        class="px-4 py-2 font-medium text-sm text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-100 rounded-lg disabled:opacity-50 transition-colors"
+      >
+        {{ isSigningOut() ? 'Signing out...' : 'Sign out' }}
+      </button>
+    </div>
+  </div>
+</div>
+@endsection

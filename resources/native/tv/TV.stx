@@ -1,0 +1,267 @@
+{{-- TV.stx: Native 10-foot Apple TV tvOS Stacks HQ · LA Wallboard (LA Weather, Chris & Glenn Work, AI Tokens, Tickets, Ecosystem Downloads). --}}
+<script client>
+const activeBoard = state<'studio' | 'ops'>('studio')
+const boardTitle = state('Stacks HQ · LA')
+const clockText = state('--:--:--')
+const dateText = state('Los Angeles, CA')
+const tempText = state('23°')
+const conditionText = state('Sunny & Clear · 44%')
+const aiTotalText = state('14.8M')
+const aiCostText = state('$42.60 today · +18.4%')
+const ticketsText = state('42 Open · 19 Closed · 7 New')
+const downloadsText = state('1.42M')
+const uptimeText = state('99.98% · 34ms')
+const nowTrack = state('Midnight City (Instrumental)')
+const nowArtist = state('M83 · 2:35 / 4:03')
+const focusedTile = state('time-weather')
+const spotlightTile = state<string | null>(null)
+const rotationActive = state(false)
+
+function tick(): void {
+  const now = new Date()
+  clockText.set(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
+  dateText.set(now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' }))
+}
+
+function syncTopShelf(): void {
+  const c = (globalThis as any).craft
+  void c?.tv?.updateTopShelf?.([
+    { id: 'weather', title: 'Los Angeles', value: tempText(), deepLink: 'stacksdash://tile/time-weather' },
+    { id: 'ai-tokens', title: 'AI Tokens', value: aiTotalText(), deepLink: 'stacksdash://tile/ai-tokens' },
+    { id: 'tickets', title: 'Tickets', value: ticketsText(), deepLink: 'stacksdash://tile/tickets' },
+    { id: 'downloads', title: 'Ecosystem 30d', value: downloadsText(), deepLink: 'stacksdash://tile/downloads' },
+  ])
+}
+
+async function fetchBoard(slug: 'studio' | 'ops'): Promise<void> {
+  activeBoard.set(slug)
+  boardTitle.set(slug === 'studio' ? 'Stacks HQ · LA' : 'Engineering Ops')
+  try {
+    const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const board = await res.json() as { name?: string; tiles?: Array<{ type: string; data: Record<string, any> }> }
+    if (board.name) boardTitle.set(board.name)
+    for (const tile of board.tiles ?? []) {
+      if (tile.type === 'time-weather') {
+        tempText.set(`${tile.data.tempC ?? 23}°`)
+        conditionText.set(`${tile.data.condition ?? 'Sunny'} · ${tile.data.humidity ?? 44}%`)
+      }
+      else if (tile.type === 'ai-token-usage') {
+        aiTotalText.set(String(tile.data.totalTokens ?? '14.8M'))
+        aiCostText.set(`${tile.data.totalCost ?? '$42.60'} today · ${tile.data.delta ?? '+18.4%'}`)
+      }
+      else if (tile.type === 'issues-tickets') {
+        ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
+      }
+      else if (tile.type === 'ecosystem-downloads') {
+        downloadsText.set(String(tile.data.totalMonthly ?? '1.42M'))
+      }
+      else if (tile.type === 'uptime-status') {
+        uptimeText.set(`${tile.data.uptimePct ?? 99.98}% · ${tile.data.avgLatencyMs ?? 34}ms`)
+      }
+      else if (tile.type === 'now-playing') {
+        nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
+        nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.elapsed ?? '2:35'} / ${tile.data.duration ?? '4:03'}`)
+      }
+    }
+    syncTopShelf()
+  }
+  catch {
+    syncTopShelf()
+  }
+}
+
+function openSpotlight(tileName: string): void {
+  spotlightTile.set(tileName)
+  const c = (globalThis as any).craft
+  c?.tv?.setHasDismissibleLayer?.(true)
+}
+
+function closeOverlays(): void {
+  spotlightTile.set(null)
+  const c = (globalThis as any).craft
+  c?.tv?.setHasDismissibleLayer?.(false)
+}
+
+onMount(() => {
+  tick()
+  const iv = setInterval(tick, 1000)
+  const c = (globalThis as any).craft
+  void c?.tv?.setKeepAwake?.(true)
+  void fetchBoard('studio')
+
+  const unsubRemote = c?.tv?.onRemotePress?.((ev: { button: string; phase: string }) => {
+    if (ev.phase !== 'began') return
+    if (ev.button === 'menu' && spotlightTile()) closeOverlays()
+    else if (ev.button === 'playPause') {
+      rotationActive.update(v => !v)
+      void fetchBoard(activeBoard() === 'studio' ? 'ops' : 'studio')
+    }
+  })
+
+  return () => {
+    clearInterval(iv)
+    unsubRemote?.()
+  }
+})
+</script>
+
+<SafeAreaView class="flex-1 flex-col bg-[#07090F] gap-6" testID="tvos-dashboard">
+  <View class="flex-row items-center justify-between px-6 py-4 rounded-3xl bg-[#10141F] border border-white/10" material="glass">
+    <View class="flex-row items-center gap-4">
+      <View class="w-3.5 h-3.5 rounded-full bg-emerald-400 animate-pulse" />
+      <Text class="text-[28px] font-bold text-white" :text="boardTitle()" />
+      <Text class="text-[20px] text-slate-400 font-mono" :text="dateText()" />
+    </View>
+    <Text class="text-[20px] text-indigo-300 font-mono" :text="rotationActive() ? 'Play/Pause: Auto-Rotate On' : 'Play/Pause: Switch Board'" />
+  </View>
+
+  <View class="flex-1 grid grid-cols-5 grid-rows-4 gap-5">
+    <Pressable
+      focusable="true"
+      hasTVPreferredFocus="true"
+      focusScale="1.035"
+      @press="openSpotlight('Los Angeles · Time & Weather')"
+      @focus="focusedTile.set('time-weather')"
+      class="col-start-1 col-end-3 row-start-1 row-end-2 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+      material="glass"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">Los Angeles</Text>
+      <View class="flex-row items-end justify-between">
+        <Text class="text-[58px] font-bold font-mono tabular-nums text-white" :text="clockText()" />
+        <View class="flex-col items-end">
+          <Text class="text-[46px] font-bold font-mono tabular-nums text-amber-300" :text="tempText()" />
+          <Text class="text-[18px] text-slate-400" :text="conditionText()" />
+        </View>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.03"
+      @press="openSpotlight('Chris · Work')"
+      @focus="focusedTile.set('chris-work')"
+      class="col-start-3 col-end-5 row-start-1 row-end-3 rounded-3xl bg-[#10141F] border border-indigo-400/25 p-7 flex-col justify-between"
+    >
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[20px] font-bold text-indigo-300 uppercase">Chris · Work</Text>
+        <Text class="text-[18px] font-mono text-emerald-400">14 commits · LA Studio</Text>
+      </View>
+      <View class="flex-col gap-3">
+        <Text class="text-[22px] font-semibold text-white">craft: native Apple TV host &amp; Focus Engine</Text>
+        <Text class="text-[20px] text-slate-200">stx: 2D weighted CSS Grid IR &amp; SVG gradients</Text>
+        <Text class="text-[20px] text-slate-300">stacks: buddy build:tvos &amp; dev:tvos</Text>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.03"
+      @press="openSpotlight('Glenn · Work')"
+      @focus="focusedTile.set('glenn-work')"
+      class="col-start-5 col-end-6 row-start-1 row-end-3 rounded-3xl bg-[#10141F] border border-emerald-400/25 p-7 flex-col justify-between"
+    >
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[20px] font-bold text-emerald-300 uppercase">Glenn</Text>
+        <Text class="text-[18px] font-mono text-indigo-300">11 commits</Text>
+      </View>
+      <View class="flex-col gap-3">
+        <Text class="text-[20px] font-semibold text-white">ORM query cache</Text>
+        <Text class="text-[19px] text-slate-200">Edge zero-downtime</Text>
+        <Text class="text-[19px] text-slate-300">Queue drain &amp; metrics</Text>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.03"
+      @press="openSpotlight('Team AI Token Usage')"
+      @focus="focusedTile.set('ai-tokens')"
+      class="col-start-1 col-end-3 row-start-2 row-end-4 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">Team AI Token Usage</Text>
+      <View class="flex-row items-baseline gap-4">
+        <Text class="text-[52px] font-bold font-mono tabular-nums text-indigo-300" :text="aiTotalText()" />
+        <Text class="text-[20px] font-mono text-slate-400" :text="aiCostText()" />
+      </View>
+      <View class="flex-col gap-2">
+        <Text class="text-[20px] font-mono text-white">Chris   8.4M · $24.10</Text>
+        <Text class="text-[20px] font-mono text-emerald-300">Glenn   5.1M · $14.80</Text>
+        <Text class="text-[20px] font-mono text-sky-300">Agents  1.3M ·  $3.70</Text>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.035"
+      @press="openSpotlight('Tickets & Issues')"
+      @focus="focusedTile.set('tickets')"
+      class="col-start-3 col-end-5 row-start-3 row-end-4 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">Tickets &amp; Issues</Text>
+      <Text class="text-[30px] font-bold font-mono tabular-nums text-white" :text="ticketsText()" />
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.035"
+      @press="openSpotlight('Service Uptime')"
+      @focus="focusedTile.set('uptime')"
+      class="col-start-5 col-end-6 row-start-3 row-end-5 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">Uptime</Text>
+      <Text class="text-[28px] font-bold font-mono tabular-nums text-emerald-400" :text="uptimeText()" />
+      <View class="flex-col gap-2">
+        <Text class="text-[19px] text-slate-200">● stacksjs.com</Text>
+        <Text class="text-[19px] text-slate-200">● pantry.dev</Text>
+        <Text class="text-[19px] text-slate-200">● statushq.org</Text>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.035"
+      @press="openSpotlight('Stacks Ecosystem Downloads')"
+      @focus="focusedTile.set('downloads')"
+      class="col-start-1 col-end-3 row-start-4 row-end-5 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">Ecosystem Downloads (30d)</Text>
+      <View class="flex-row items-baseline gap-3">
+        <Text class="text-[44px] font-bold font-mono tabular-nums text-emerald-300" :text="downloadsText()" />
+        <Text class="text-[20px] font-mono text-emerald-400">+24.8% · stx / craft</Text>
+      </View>
+    </Pressable>
+
+    <Pressable
+      focusable="true"
+      focusScale="1.035"
+      @press="openSpotlight('LA Studio Audio')"
+      @focus="focusedTile.set('now-playing')"
+      class="col-start-3 col-end-5 row-start-4 row-end-5 rounded-3xl bg-[#10141F] border border-white/10 p-7 flex-col justify-between"
+    >
+      <Text class="text-[18px] font-semibold text-slate-400 uppercase">LA Studio Audio</Text>
+      <View class="flex-col">
+        <Text class="text-[26px] font-semibold text-white" :text="nowTrack()" />
+        <Text class="text-[19px] text-slate-400" :text="nowArtist()" />
+      </View>
+    </Pressable>
+  </View>
+
+  <View :if="spotlightTile()" class="absolute inset-0 bg-black/70 items-center justify-center p-16" material="glass">
+    <View class="w-[920px] rounded-3xl bg-[#10141F] border border-indigo-400/40 p-10 flex-col gap-6" material="glass">
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[36px] font-bold text-white" :text="spotlightTile() || ''" />
+        <Text class="text-[20px] font-mono text-indigo-300">Press Menu to Close</Text>
+      </View>
+      <Text class="text-[24px] text-slate-300">Live synchronized tile on Stacks HQ · LA · Select Refresh Now to trigger an immediate upstream sync.</Text>
+      <View class="flex-row gap-4">
+        <Pressable focusable="true" hasTVPreferredFocus="true" focusScale="1.05" @press="fetchBoard(activeBoard())" class="px-8 py-4 rounded-2xl bg-indigo-600">
+          <Text class="text-[22px] font-semibold text-white">Refresh Now</Text>
+        </Pressable>
+        <Pressable focusable="true" focusScale="1.05" @press="closeOverlays()" class="px-8 py-4 rounded-2xl bg-white/10">
+          <Text class="text-[22px] font-semibold text-white">Dismiss</Text>
+        </Pressable>
+      </View>
+    </View>
+  </View>
+</SafeAreaView>

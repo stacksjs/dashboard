@@ -1,0 +1,124 @@
+<script server>
+import { listBoards, openDashboardDb, seedDashboardDatabase } from '~/app/Dashboard/Database'
+import { listTileDefinitions } from '~/app/Dashboard/TileRegistry'
+
+const db = openDashboardDb()
+seedDashboardDatabase(db)
+const boards = listBoards(db)
+const definitions = listTileDefinitions()
+const pageTitle = 'Settings — Stacks Dashboard'
+</script>
+
+<script client>
+const selectedBoard = state('studio')
+const themeMode = state<'auto' | 'dark' | 'light' | 'device'>('auto')
+const rotationSec = state(0)
+const provider = state('github')
+const providerLabel = state('GitHub Token')
+const providerSecret = state('')
+const tvCode = state('')
+const notice = state('')
+
+async function saveBoardTheme(): Promise<void> {
+  notice.set('')
+  const res = await fetch(`/api/boards/${selectedBoard()}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme: themeMode(), rotationSeconds: Number(rotationSec()) || 0 }),
+  })
+  notice.set(res.ok ? 'Board theme & rotation saved.' : 'Could not update board settings.')
+}
+
+async function saveIntegrationSecret(): Promise<void> {
+  notice.set('')
+  const res = await fetch('/api/integrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: provider(), label: providerLabel(), secret: providerSecret() }),
+  })
+  providerSecret.set('')
+  notice.set(res.ok ? 'Integration saved & encrypted with AES-256-GCM.' : 'Failed to save integration.')
+}
+
+async function confirmTv(): Promise<void> {
+  notice.set('')
+  const code = tvCode().trim().toUpperCase()
+  if (!code) return
+  const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardSlug: selectedBoard() }),
+  })
+  const data = await res.json() as { ok?: boolean; error?: string }
+  notice.set(data.ok ? `Apple TV paired to "${selectedBoard()}"!` : (data.error || 'Pairing failed.'))
+}
+</script>
+
+<!DOCTYPE html>
+<html lang="en" class="dark" data-color-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ pageTitle }}</title>
+  <link rel="stylesheet" href="/assets/styles/dashboard.css" />
+</head>
+<body class="min-h-screen bg-[#07090F] text-slate-100">
+  <header class="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#0B0F19]">
+    <div class="flex items-center gap-3">
+      <a href="/" class="text-sm font-semibold text-indigo-400 hover:text-indigo-300">← Wallboard</a>
+      <span class="text-slate-600">/</span>
+      <h1 class="text-sm font-semibold text-white">Settings &amp; Integrations</h1>
+    </div>
+    <span :if="notice()" class="text-xs font-medium text-emerald-400" :text="notice()" />
+  </header>
+
+  <main class="max-w-5xl mx-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
+      <h2 class="text-base font-semibold text-white">Board Theme &amp; Auto-Rotation</h2>
+      <p class="text-xs text-slate-400">Matches Spatie Laravel Dashboard's 4 theme modes (`auto` uses NOAA sunrise/sunset coordinates).</p>
+      <select x-model="selectedBoard" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+        @foreach(boards as b)
+          <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
+        @endforeach
+      </select>
+      <select x-model="themeMode" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+        <option value="auto">Auto (Solar Sunrise / Sunset)</option>
+        <option value="dark">Dark (Always Obsidian)</option>
+        <option value="light">Light (Always Studio)</option>
+        <option value="device">Device (Follow OS)</option>
+      </select>
+      <input x-model.number="rotationSec" type="number" min="0" placeholder="Auto-rotate seconds (0 = off)" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      <button type="button" @click="saveBoardTheme()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Save Board Settings</button>
+    </section>
+
+    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
+      <h2 class="text-base font-semibold text-white">Pair Apple TV (tvOS)</h2>
+      <p class="text-xs text-slate-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
+      <input x-model.trim="tvCode" placeholder="ABCD12" class="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 font-mono uppercase tracking-widest text-center text-xl text-white" />
+      <button type="button" @click="confirmTv()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Confirm Pairing Code</button>
+    </section>
+
+    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
+      <h2 class="text-base font-semibold text-white">Encrypted Integrations (AES-256-GCM)</h2>
+      <select x-model="provider" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+        <option value="github">GitHub API Token</option>
+        <option value="calendar">Calendar ICS / CalDAV URL</option>
+        <option value="music">Spotify / Last.fm Token</option>
+        <option value="webhook">Inbound Webhook Bearer Token</option>
+      </select>
+      <input x-model.trim="providerLabel" placeholder="Label" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Encrypt &amp; Save</button>
+    </section>
+
+    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-3">
+      <h2 class="text-base font-semibold text-white">Webhook Live Push (`curl`)</h2>
+      <p class="text-xs text-slate-400">Push any live KPI or deployment event to any tile — Web, macOS AppKit, and Apple TV update in &lt;50ms over SSE.</p>
+      <pre class="p-3 rounded-xl bg-black/50 border border-white/10 text-[11px] font-mono text-indigo-200 overflow-x-auto">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
+  -H 'Content-Type: application/json' \
+  -d '{"board":"studio","data":{"label":"Edge Throughput","value":"54.1k","unit":"req/m","delta":"+18%","trend":"up"}}'</pre>
+      <p class="text-xs text-slate-500">{{ definitions.length }} registered tile types · Create new ones via <code class="font-mono text-slate-300">bun run make:tile MyMetric</code></p>
+    </section>
+  </main>
+</body>
+</html>

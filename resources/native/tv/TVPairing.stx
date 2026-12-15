@@ -1,0 +1,44 @@
+{{-- TVPairing.stx: Zero-typing Apple TV onboarding via Bonjour LAN discovery + 6-character Pairing Code + Instant Demo. --}}
+<script client>
+const pairingCode = state('LOADING')
+const servers = state<Array<{ name: string; host: string; port: number }>>([])
+const statusMsg = state('Discovering Stacks Dashboard servers on your Wi-Fi...')
+
+async function requestCode(): Promise<void> {
+  try {
+    const res = await fetch('/api/tv/pair/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceName: 'Apple TV 4K', platform: 'tvos' }),
+    })
+    const data = await res.json() as { code?: string }
+    if (data.code) {
+      pairingCode.set(data.code)
+      statusMsg.set('Open Stacks Dashboard on Web or Mac -> Pair Apple TV and enter this code.')
+    }
+  }
+  catch {
+    pairingCode.set('DEMO')
+    statusMsg.set('No LAN server detected yet — select Launch Instant Demo Wallboard below.')
+  }
+}
+
+onMount(() => {
+  void requestCode()
+  const c = (globalThis as any).craft
+  const unsub = c?.bonjour?.browse?.('_stacks-dash._tcp', (found: Array<{ name: string; host: string; port: number }>) => {
+    servers.set(found)
+    if (found.length > 0) statusMsg.set(`Found ${found.length} Stacks Dashboard server(s) on your network.`)
+  })
+  return () => unsub?.()
+})
+</script>
+
+<SafeAreaView class="flex-1 flex-col items-center justify-center bg-[#07090F] gap-8">
+  <Text class="text-[48px] font-bold text-white">Connect Stacks Dashboard</Text>
+  <View class="p-10 rounded-3xl bg-[#10141F] border border-indigo-400/30 items-center gap-4" material="glass">
+    <Text class="text-[20px] uppercase tracking-widest text-slate-400">Pairing Code</Text>
+    <Text class="text-[76px] font-bold font-mono tracking-widest text-indigo-300" :text="pairingCode()" />
+    <Text class="text-[22px] text-slate-300" :text="statusMsg()" />
+  </View>
+</SafeAreaView>
