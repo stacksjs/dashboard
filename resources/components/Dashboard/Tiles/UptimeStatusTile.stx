@@ -1,4 +1,4 @@
-{{-- UptimeStatusTile: Service health matrix with 20-bar heartbeat strip and tabular latency ms. --}}
+{{-- UptimeStatusTile: Apple Home / Status-inspired service health widget with 20-bar heartbeat. --}}
 <script server>
 const data = $props.data ?? {}
 const overall = data.overall ?? 'operational'
@@ -11,26 +11,26 @@ const bars = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.9, 1, 1, 1, 1, 1, 1]
 <View class="flex-1 flex flex-col justify-between gap-3">
   <View class="flex flex-col gap-1.5">
     <View class="flex flex-row items-center justify-between gap-2">
-      <Text class="text-[11px] tvos:text-sm font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">{{ overall === 'operational' ? 'Operational' : overall.toUpperCase() }}</Text>
-      <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-zinc-400 whitespace-nowrap">{{ avgLatencyMs }}ms avg</Text>
+      <Text class="text-[11px] tvos:text-sm font-medium px-2.5 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 whitespace-nowrap">{{ overall === 'operational' ? 'Operational' : overall.toUpperCase() }}</Text>
+      <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-white/65 whitespace-nowrap">{{ avgLatencyMs }}ms avg</Text>
     </View>
-    <Text class="text-3xl tvos:text-5xl font-semibold font-mono tabular-nums tracking-[-0.03em] text-zinc-50">{{ uptimePct }}%</Text>
+    <Text class="text-3xl tvos:text-5xl font-semibold tabular-nums tracking-[-0.03em] text-white">{{ uptimePct }}%</Text>
   </View>
 
   <View class="flex flex-row items-end gap-1 h-6">
     @foreach(bars as level)
-      <View class="flex-1 rounded-sm {{ level < 1 ? 'bg-amber-400/80 h-4' : 'bg-emerald-500/75 h-6' }}" />
+      <View class="flex-1 rounded-full {{ level < 1 ? 'bg-[#FF9F0A] h-4' : 'bg-[#30D158]/85 h-6' }}" />
     @endforeach
   </View>
 
   <View class="flex flex-col gap-1.5">
     @foreach(monitors as m)
-      <View class="dash-well rounded-lg px-2.5 py-2 flex flex-row items-center justify-between gap-2">
+      <View class="dash-well rounded-2xl px-3 py-2 flex flex-row items-center justify-between gap-2">
         <View class="flex flex-row items-center gap-2 min-w-0">
           <StatusDot status="{{ m.status }}" size="6" />
-          <Text class="text-xs tvos:text-base text-zinc-200 truncate" numberOfLines="1">{{ m.name }}</Text>
+          <Text class="text-xs tvos:text-base text-white/95 truncate" numberOfLines="1">{{ m.name }}</Text>
         </View>
-        <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-zinc-400 shrink-0">{{ m.latencyMs }}ms</Text>
+        <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-white/65 shrink-0">{{ m.latencyMs }}ms</Text>
       </View>
     @endforeach
   </View>

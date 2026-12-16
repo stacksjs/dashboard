@@ -1,10 +1,10 @@
-{{-- TimeWeatherTile: Live LA clock, warm solar weather readout, and 5-hour forecast rail. --}}
+{{-- TimeWeatherTile: Apple Weather-inspired LA clock, warm solar temperature, and 5-hour frosted rail. --}}
 <script server>
 const data = $props.data ?? {}
 const city = data.city ?? 'Los Angeles'
 const tempC = Number(data.tempC ?? 23)
 const tempF = Math.round(tempC * 9 / 5 + 32)
-const condition = data.condition ?? 'Clear'
+const condition = data.condition ?? 'Sunny'
 const humidity = data.humidity ?? 44
 const hourly = Array.isArray(data.hourly) ? data.hourly.slice(0, 5) : []
 </script>
@@ -29,23 +29,23 @@ onMount(() => {
 <View class="flex-1 flex flex-col justify-between gap-3">
   <View class="flex flex-row items-end justify-between gap-3">
     <View class="flex flex-col min-w-0">
-      <Text class="text-[40px] leading-none macos:text-[40px] tvos:text-6xl font-semibold font-mono tabular-nums tracking-[-0.04em] text-zinc-50" :text="nowTime() || '--:--:--'" />
-      <Text class="text-xs tvos:text-lg text-zinc-400 mt-1.5" :text="nowDate() || '{{ city }}'" />
+      <Text class="text-[44px] leading-none macos:text-[42px] tvos:text-6xl font-medium tabular-nums tracking-[-0.03em] text-white drop-shadow-sm" :text="nowTime() || '--:--:--'" />
+      <Text class="text-xs tvos:text-lg font-medium text-white/70 mt-1.5" :text="nowDate() || '{{ city }}'" />
     </View>
     <View class="flex flex-col items-end shrink-0">
-      <View class="flex flex-row items-baseline gap-1.5">
-        <Text class="text-3xl tvos:text-5xl font-semibold font-mono tabular-nums tracking-tight text-amber-400">{{ tempF }}°</Text>
-        <Text class="text-xs tvos:text-base font-mono text-zinc-500">{{ tempC }}°C</Text>
+      <View class="flex flex-row items-center gap-2">
+        <View class="w-4 h-4 rounded-full bg-gradient-to-br from-[#FFD60A] to-[#FF9F0A] shadow-[0_0_16px_rgba(255,214,10,0.65)]" />
+        <Text class="text-4xl tvos:text-5xl font-light tabular-nums tracking-tight text-white">{{ tempF }}°</Text>
       </View>
-      <Text class="text-xs tvos:text-base text-zinc-400 mt-0.5 whitespace-nowrap">{{ condition }} · {{ humidity }}% RH</Text>
+      <Text class="text-xs tvos:text-base text-white/70 mt-0.5 whitespace-nowrap">{{ condition }} · {{ tempC }}°C · {{ humidity }}%</Text>
     </View>
   </View>
 
   <View class="grid grid-cols-5 gap-1.5 pt-1">
     @foreach(hourly as slot)
-      <View class="dash-well rounded-lg px-2 py-1.5 flex flex-col items-center gap-0.5">
-        <Text class="text-[10px] tvos:text-sm font-mono text-zinc-500">{{ slot.hour }}</Text>
-        <Text class="text-xs tvos:text-base font-semibold font-mono tabular-nums text-zinc-200">{{ Math.round(Number(slot.tempC) * 9 / 5 + 32) }}°</Text>
+      <View class="dash-well rounded-2xl px-2 py-1.5 flex flex-col items-center gap-0.5">
+        <Text class="text-[10px] tvos:text-sm font-medium text-white/60">{{ slot.hour }}</Text>
+        <Text class="text-xs tvos:text-base font-semibold tabular-nums text-white">{{ Math.round(Number(slot.tempC) * 9 / 5 + 32) }}°</Text>
       </View>
     @endforeach
   </View>

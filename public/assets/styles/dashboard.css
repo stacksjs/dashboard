@@ -1,17 +1,21 @@
+/*
+ * Stacks Dashboard — Apple Liquid Glass Visual System
+ * Web uses backdrop-filter + specular inner highlights to approximate tvOS 26 / macOS Liquid Glass.
+ * Native macOS AppKit & Apple TV tvOS hosts render true NSVisualEffectView / UIVisualEffectView via material="glass".
+ */
 :root,
 .dark,
 [data-color-mode="dark"] {
-  --dash-canvas: #09090b;
-  --dash-surface: #111114;
-  --dash-surface-elevated: #17171b;
-  --dash-border: rgba(255, 255, 255, 0.07);
-  --dash-ink: #fafafa;
-  --dash-ink-muted: #a1a1aa;
-  --dash-accent: #e4e4e7;
-  --dash-operational: #10b981;
-  --dash-degraded: #f59e0b;
-  --dash-outage: #f43f5e;
-  --dash-solar: #f59e0b;
+  --apple-green: #30d158;
+  --apple-blue: #0a84ff;
+  --apple-orange: #ff9f0a;
+  --apple-yellow: #ffd60a;
+  --apple-teal: #64d2ff;
+  --apple-red: #ff453a;
+  --dash-canvas: #0b0d14;
+  --dash-ink: rgba(255, 255, 255, 0.96);
+  --dash-ink-secondary: rgba(255, 255, 255, 0.68);
+  --dash-ink-tertiary: rgba(255, 255, 255, 0.46);
 }
 
 [hidden] {
@@ -24,7 +28,7 @@ body {
   padding: 0;
   background-color: var(--dash-canvas);
   color: var(--dash-ink);
-  font-family: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -32,37 +36,85 @@ body {
 .font-mono,
 code,
 pre {
-  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-.dash-canvas {
-  background-color: var(--dash-canvas);
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255, 255, 255, 0.035), transparent 60%),
-    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+.apple-backdrop-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.apple-backdrop-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.03);
+  filter: saturate(1.18) brightness(0.84) contrast(1.04);
+}
+
+.apple-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 30%, rgba(10, 14, 24, 0.16) 0%, rgba(6, 9, 16, 0.56) 100%),
+    linear-gradient(180deg, rgba(6, 9, 16, 0.34) 0%, rgba(6, 9, 16, 0.14) 45%, rgba(6, 9, 16, 0.48) 100%);
+}
+
+.apple-glass-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(28, 32, 44, 0.46) 100%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08),
+    0 14px 36px -14px rgba(0, 0, 0, 0.58);
 }
 
 .dash-tile {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.024) 0%, rgba(255, 255, 255, 0.0) 42%), var(--dash-surface);
-  border: 1px solid var(--dash-border);
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(24, 28, 40, 0.44) 46%,
+    rgba(14, 17, 26, 0.56) 100%
+  );
+  -webkit-backdrop-filter: blur(40px) saturate(195%);
+  backdrop-filter: blur(40px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 14px 36px -20px rgba(0, 0, 0, 0.72);
-  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), border-color 220ms ease, box-shadow 220ms ease;
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 56px -22px rgba(0, 0, 0, 0.65);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 240ms ease;
 }
 
 .dash-tile:hover,
 .dash-tile:focus-visible {
-  border-color: rgba(255, 255, 255, 0.16);
+  transform: scale(1.012);
+  border-color: rgba(255, 255, 255, 0.38);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 20px 44px -18px rgba(0, 0, 0, 0.85);
+    inset 0 1px 1px rgba(255, 255, 255, 0.46),
+    0 28px 64px -20px rgba(0, 0, 0, 0.72);
 }
 
 .dash-well {
-  background-color: var(--dash-surface-elevated);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dash-tile,
+  .apple-glass-pill {
+    background: rgba(18, 20, 28, 0.94);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .eq-bar {

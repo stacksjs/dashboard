@@ -1,4 +1,4 @@
-{{-- EcosystemDownloadsTile: Stacks ecosystem package downloads + emerald trend sparkline. --}}
+{{-- EcosystemDownloadsTile: Apple Stocks-inspired package download velocity & 4-package breakdown. --}}
 <script server>
 const data = $props.data ?? {}
 const totalMonthly = data.totalMonthly ?? '1.42M'
@@ -10,22 +10,22 @@ const series = Array.isArray(data.series) ? data.series : [820, 910, 980, 1050, 
 <View class="flex-1 flex flex-col justify-between gap-3">
   <View class="flex flex-row items-end justify-between gap-3">
     <View class="flex flex-col">
-      <Text class="text-[10px] tvos:text-sm font-mono uppercase tracking-[0.06em] text-zinc-500">30-day downloads</Text>
+      <Text class="text-[10px] tvos:text-sm font-medium uppercase tracking-[0.06em] text-white/55">30-day downloads</Text>
       <View class="flex flex-row items-baseline gap-2 mt-0.5">
-        <Text class="text-4xl tvos:text-5xl font-semibold font-mono tabular-nums tracking-[-0.04em] text-zinc-50">{{ totalMonthly }}</Text>
-        <Text class="text-[11px] tvos:text-sm font-mono tabular-nums px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">{{ delta }}</Text>
+        <Text class="text-4xl tvos:text-5xl font-semibold tabular-nums tracking-[-0.03em] text-white">{{ totalMonthly }}</Text>
+        <Text class="text-[11px] tvos:text-sm font-medium tabular-nums px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30">{{ delta }}</Text>
       </View>
     </View>
     <View class="w-36 tvos:w-52">
-      <Sparkline id="eco-downloads" :values="series" color="#10b981" height="44" />
+      <Sparkline id="eco-downloads" :values="series" color="#30D158" height="44" />
     </View>
   </View>
 
   <View class="grid grid-cols-4 gap-1.5">
     @foreach(packages as pkg)
-      <View class="dash-well rounded-lg px-2 py-1.5 flex flex-col min-w-0">
-        <Text class="text-[10px] tvos:text-sm font-mono text-zinc-500 truncate">{{ pkg.name }}</Text>
-        <Text class="text-xs tvos:text-base font-semibold font-mono tabular-nums text-zinc-100 mt-0.5">{{ pkg.downloads }}</Text>
+      <View class="dash-well rounded-2xl px-2.5 py-1.5 flex flex-col min-w-0">
+        <Text class="text-[10px] tvos:text-sm font-mono text-white/60 truncate">{{ pkg.name }}</Text>
+        <Text class="text-xs tvos:text-base font-semibold tabular-nums text-white mt-0.5">{{ pkg.downloads }}</Text>
       </View>
     @endforeach
   </View>

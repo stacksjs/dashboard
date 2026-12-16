@@ -1,4 +1,4 @@
-{{-- NowPlayingTile: LA Studio audio monitor with vinyl emblem, subtle equalizer, and hairline scrub bar. --}}
+{{-- NowPlayingTile: Apple Music Now Playing glass widget with glowing cover, AirPlay badge, and playhead. --}}
 <script server>
 const data = $props.data ?? {}
 const track = data.track ?? 'Nothing Playing'
@@ -10,32 +10,32 @@ const elapsed = data.elapsed ?? '0:00'
 const duration = data.duration ?? '0:00'
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-3">
+<View class="flex-1 flex flex-col justify-between gap-2.5">
   <View class="flex flex-row items-center gap-3.5">
-    <View class="w-12 h-12 tvos:w-16 tvos:h-16 rounded-xl bg-gradient-to-br from-amber-500/20 via-zinc-800 to-zinc-900 border border-white/10 flex items-center justify-center shrink-0">
+    <View class="w-12 h-12 tvos:w-16 tvos:h-16 rounded-2xl bg-gradient-to-br from-[#FF375F] via-[#FF9F0A] to-[#0A84FF] border border-white/25 shadow-lg flex items-center justify-center shrink-0">
       <View class="flex flex-row items-end gap-0.5 h-5">
-        <View class="w-1 h-3 rounded-full bg-amber-400 eq-bar eq-bar-1" />
-        <View class="w-1 h-5 rounded-full bg-zinc-100 eq-bar eq-bar-2" />
-        <View class="w-1 h-4 rounded-full bg-amber-400/80 eq-bar eq-bar-3" />
+        <View class="w-1 h-3 rounded-full bg-white eq-bar eq-bar-1" />
+        <View class="w-1 h-5 rounded-full bg-white eq-bar eq-bar-2" />
+        <View class="w-1 h-4 rounded-full bg-white/90 eq-bar eq-bar-3" />
       </View>
     </View>
     <View class="flex flex-col min-w-0 flex-1">
-      <Text class="text-sm tvos:text-xl font-semibold tracking-tight text-zinc-50 truncate" numberOfLines="1">{{ track }}</Text>
-      <Text class="text-xs tvos:text-base text-zinc-400 truncate mt-0.5" numberOfLines="1">{{ artist }}{{ album ? ` - ${album}` : '' }}</Text>
+      <Text class="text-sm tvos:text-xl font-semibold tracking-tight text-white truncate" numberOfLines="1">{{ track }}</Text>
+      <Text class="text-xs tvos:text-base text-white/70 truncate mt-0.5" numberOfLines="1">{{ artist }}{{ album ? ` - ${album}` : '' }}</Text>
     </View>
-    <Text class="text-[10px] tvos:text-sm font-mono px-2 py-0.5 rounded bg-white/[0.05] text-zinc-400 border border-white/[0.08] shrink-0">{{ isIdle ? 'Idle' : 'Playing' }}</Text>
+    <Text class="text-[10px] tvos:text-sm font-medium px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20 shrink-0">{{ isIdle ? 'Idle' : 'Playing' }}</Text>
   </View>
 
-  <View class="flex flex-row items-center justify-between gap-2 dash-well rounded-lg px-2.5 py-1.5">
-    <Text class="text-[10px] tvos:text-sm font-mono text-zinc-400">AirPlay · LA Studio</Text>
-    <Text class="text-[10px] tvos:text-sm font-mono text-zinc-500">Lossless 24-bit</Text>
+  <View class="flex flex-row items-center justify-between gap-2 dash-well rounded-2xl px-3 py-1.5">
+    <Text class="text-[11px] tvos:text-sm font-medium text-white/75">AirPlay · LA Studio</Text>
+    <Text class="text-[10px] tvos:text-sm font-mono text-white/55">Lossless 24-bit</Text>
   </View>
 
   <View class="flex flex-col gap-1.5">
-    <ProgressBar value="{{ progressPct }}" max="100" color="#e4e4e7" height="3" />
+    <ProgressBar value="{{ progressPct }}" max="100" color="#ffffff" height="4" />
     <View class="flex flex-row items-center justify-between">
-      <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-zinc-500">{{ elapsed }}</Text>
-      <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-zinc-500">{{ duration }}</Text>
+      <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-white/60">{{ elapsed }}</Text>
+      <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-white/60">{{ duration }}</Text>
     </View>
   </View>
 </View>
