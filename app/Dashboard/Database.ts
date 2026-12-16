@@ -424,7 +424,7 @@ export function seedDashboardDatabase(db: Database): void {
         { id: '#3145', title: 'tvOS Focus Engine Bento UIFocusGuide bridging', state: 'closed', assignee: 'Chris', avatar: '/assets/avatars/chris.jpg' },
         { id: '#3144', title: 'SQLite WAL checkpoint tuning under high SSE fan-out', state: 'open', assignee: 'Glenn', avatar: '/assets/avatars/glenn.jpg' },
       ],
-    }, { org: 'stacksjs' }, 120],
+    }, { orgs: ['stacksjs', 'craft-native', 'pantry-pm', 'pickier', 'home-lang', 'zig-utils', 'den-shell', 'dtsxorg', 'bughq', 'analyticshqorg', 'loghqorg', 'hqorgs', 'ReviewOS', 'ReportsHQ', 'mail-os'] }, 120],
     ['log-hq', 'log-hq', 'LogHQ', 'c3:d3', {
       ratePerSec: '4.2k/s', okPct: 99.4, warnPct: 0.52, errPct: 0.08,
       entries: [
@@ -433,15 +433,15 @@ export function seedDashboardDatabase(db: Database): void {
       ],
     }, {}, 30],
     ['downloads', 'ecosystem-downloads', 'Stacks Ecosystem', 'a4:b4', {
-      totalMonthly: '1.42M', delta: '+24.8%',
-      series: [820, 910, 980, 1050, 1180, 1290, 1420],
+      totalMonthly: '19.47M', delta: '+24.8%', packageCount: 702, orgCount: 15,
+      series: [12.1, 13.4, 14.8, 15.6, 16.9, 18.2, 19.47],
       packages: [
-        { name: '@stacksjs/stx', downloads: '486k' },
-        { name: 'craft-native', downloads: '312k' },
-        { name: 'stacks', downloads: '394k' },
-        { name: 'ts-css', downloads: '228k' },
+        { name: '@stacksjs/ts-webp', downloads: '5.43M' },
+        { name: '@stacksjs/ts-cloud', downloads: '494k' },
+        { name: '@ts-cloud/core', downloads: '484k' },
+        { name: '@ts-cloud/aws-types', downloads: '475k' },
       ],
-    }, { packages: ['@stacksjs/stx', 'craft-native', 'stacks', '@stacksjs/ts-css'] }, 1800],
+    }, { maintainers: ['chrisbreuer', 'glenn123'], orgs: ['stacksjs', 'craft-native', 'pantry-pm', 'pickier', 'home-lang', 'zig-utils', 'den-shell', 'dtsxorg', 'bughq', 'analyticshqorg', 'loghqorg', 'hqorgs', 'ReviewOS', 'ReportsHQ', 'mail-os'] }, 1800],
     ['now-playing', 'now-playing', 'LA Studio Audio', 'c4:e4', {
       playing: true, source: 'Apple Music', track: 'Midnight City (Instrumental)', artist: 'M83', album: 'Hurry Up, We\'re Dreaming',
       upNext: 'Intro - The xx', progressPct: 64, elapsed: '2:35', duration: '4:03',

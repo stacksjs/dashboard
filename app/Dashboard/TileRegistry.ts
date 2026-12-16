@@ -175,6 +175,103 @@ defineTile({
   },
 })
 
+export const STACKS_OPEN_SOURCE_ORGS = [
+  'stacksjs',
+  'craft-native',
+  'pantry-pm',
+  'pickier',
+  'home-lang',
+  'zig-utils',
+  'den-shell',
+  'dtsxorg',
+  'bughq',
+  'analyticshqorg',
+  'loghqorg',
+  'hqorgs',
+  'ReviewOS',
+  'ReportsHQ',
+  'mail-os',
+] as const
+
+export const STACKS_NPM_MAINTAINERS = ['chrisbreuer', 'glenn123'] as const
+
+function fmtCompact(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k`
+  return String(n)
+}
+
+function resolveGithubToken(): string {
+  return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
+}
+
+async function discoverAllNpmPackages(maintainers: readonly string[]): Promise<string[]> {
+  const discovered = new Set<string>()
+  for (const maintainer of maintainers) {
+    let from = 0
+    for (let page = 0; page < 5; page++) {
+      const url = `https://registry.npmjs.org/-/v1/search?text=maintainer:${encodeURIComponent(maintainer)}&size=250&from=${from}`
+      const res = await safeFetchText(url, { timeoutMs: 8000 })
+      if (!res.ok) break
+      const json = JSON.parse(res.body) as { total?: number; objects?: Array<{ package?: { name?: string } }> }
+      const objs = json.objects ?? []
+      for (const obj of objs) {
+        if (obj.package?.name) discovered.add(obj.package.name)
+      }
+      from += objs.length
+      if (objs.length < 250 || from >= Number(json.total ?? 0)) break
+    }
+  }
+  return [...discovered]
+}
+
+async function fetchNpmDownloadsBatch(pkgNames: string[]): Promise<Array<{ name: string; count: number }>> {
+  const unscoped = pkgNames.filter(p => !p.startsWith('@'))
+  const scoped = pkgNames.filter(p => p.startsWith('@'))
+  const counts = new Map<string, number>()
+
+  // Unscoped packages support npm's bulk endpoint (up to 128 packages per single request)
+  for (let i = 0; i < unscoped.length; i += 100) {
+    const chunk = unscoped.slice(i, i + 100)
+    if (chunk.length === 1) {
+      const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(chunk[0])}`, { timeoutMs: 6000 })
+      if (res.ok) {
+        const json = JSON.parse(res.body) as { downloads?: number }
+        counts.set(chunk[0], Number(json.downloads ?? 0))
+      }
+      continue
+    }
+    const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${chunk.join(',')}`, { timeoutMs: 8000 })
+    if (res.ok) {
+      const json = JSON.parse(res.body) as Record<string, { downloads?: number } | null>
+      for (const [name, entry] of Object.entries(json)) {
+        if (entry && typeof entry.downloads === 'number') counts.set(name, entry.downloads)
+      }
+    }
+  }
+
+  // Scoped packages (@stacksjs/*, @ts-cloud/*, @dtsx/*) require point lookups; bound concurrency to 16
+  for (let i = 0; i < scoped.length; i += 16) {
+    const batch = scoped.slice(i, i + 16)
+    const results = await Promise.all(batch.map(async (pkg) => {
+      try {
+        const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(pkg)}`, { timeoutMs: 5000 })
+        if (!res.ok) return [pkg, 0] as const
+        const json = JSON.parse(res.body) as { downloads?: number }
+        return [pkg, Number(json.downloads ?? 0)] as const
+      }
+      catch {
+        return [pkg, 0] as const
+      }
+    }))
+    for (const [name, dl] of results) counts.set(name, dl)
+  }
+
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count)
+}
+
 defineTile({
   type: 'ecosystem-downloads',
   name: 'Stacks Ecosystem Downloads',
@@ -182,27 +279,141 @@ defineTile({
   defaultSpan: { cols: 2, rows: 1 },
   defaultRefreshSeconds: 1800,
   async fetch(tile) {
-    const pkgNames = Array.isArray(tile.settings.packages)
+    const maintainers = Array.isArray(tile.settings.maintainers)
+      ? tile.settings.maintainers.map(String)
+      : [...STACKS_NPM_MAINTAINERS]
+    const orgs = Array.isArray(tile.settings.orgs)
+      ? tile.settings.orgs.map(String)
+      : [...STACKS_OPEN_SOURCE_ORGS]
+    const extraPackages = Array.isArray(tile.settings.packages)
       ? tile.settings.packages.map(String)
-      : ['@stacksjs/stx', 'craft-native', 'stacks', '@stacksjs/ts-css']
+      : []
+
     try {
-      const results = await Promise.all(pkgNames.map(async (pkg) => {
-        const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(pkg)}`, { timeoutMs: 4000 })
-        if (!res.ok) return null
-        const json = JSON.parse(res.body) as { downloads?: number }
-        return { name: pkg, count: Number(json.downloads ?? 0) }
-      }))
-      const valid = results.filter((r): r is { name: string; count: number } => r !== null && r.count > 0)
-      if (valid.length > 0) {
-        const total = valid.reduce((s, x) => s + x.count, 0)
-        const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n)
+      const discovered = await discoverAllNpmPackages(maintainers)
+      const allPackages = [...new Set([...discovered, ...extraPackages])]
+      if (allPackages.length > 0) {
+        const ranked = await fetchNpmDownloadsBatch(allPackages)
+        const total = ranked.reduce((s, x) => s + x.count, 0)
+        if (total > 0) {
+          return {
+            data: {
+              ...tile.data,
+              totalMonthly: fmtCompact(total),
+              packageCount: allPackages.length,
+              orgCount: orgs.length,
+              packages: ranked.slice(0, 4).map(v => ({ name: v.name, downloads: fmtCompact(v.count) })),
+            },
+            snapshot: { metricKey: 'downloads_30d', value: total },
+          }
+        }
+      }
+    }
+    catch {}
+    return { data: tile.data }
+  },
+})
+
+defineTile({
+  type: 'issues-tickets',
+  name: 'BugHQ · Tickets & Issues',
+  category: 'engineering',
+  defaultSpan: { cols: 2, rows: 1 },
+  defaultRefreshSeconds: 120,
+  async fetch(tile) {
+    const orgs = Array.isArray(tile.settings.orgs)
+      ? tile.settings.orgs.map(String)
+      : [...STACKS_OPEN_SOURCE_ORGS]
+    const token = resolveGithubToken()
+    const headers: Record<string, string> = {
+      'Accept': 'application/vnd.github+json',
+      'User-Agent': 'stacks-dashboard',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }
+    const orgQuery = orgs.slice(0, 8).map(o => `org:${o}`).join(' ')
+    const today = new Date().toISOString().slice(0, 10)
+    try {
+      const [openRes, closedRes, newRes] = await Promise.all([
+        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`${orgQuery} is:issue is:open`)}&sort=updated&per_page=3`, { headers, timeoutMs: 6000 }),
+        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`${orgQuery} is:issue is:closed closed:>=${today}`)}&per_page=1`, { headers, timeoutMs: 6000 }),
+        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`${orgQuery} is:issue created:>=${today}`)}&per_page=1`, { headers, timeoutMs: 6000 }),
+      ])
+      if (openRes.ok && closedRes.ok && newRes.ok) {
+        const openJson = JSON.parse(openRes.body) as { total_count?: number; items?: any[] }
+        const closedJson = JSON.parse(closedRes.body) as { total_count?: number }
+        const newJson = JSON.parse(newRes.body) as { total_count?: number }
+        const open = Number(openJson.total_count ?? 0)
+        const closedToday = Number(closedJson.total_count ?? 0)
+        const newToday = Number(newJson.total_count ?? 0)
+        const net = newToday - closedToday
+        const recent = (openJson.items ?? []).slice(0, 2).map((item: any) => ({
+          id: `#${item.number}`,
+          title: String(item.title ?? ''),
+          state: String(item.state ?? 'open'),
+          assignee: String(item.assignee?.login ?? item.user?.login ?? 'team'),
+          avatar: item.assignee?.avatar_url ?? item.user?.avatar_url ?? '',
+        }))
         return {
           data: {
             ...tile.data,
-            totalMonthly: fmt(total),
-            packages: valid.map(v => ({ name: v.name, downloads: fmt(v.count) })),
+            open,
+            closedToday,
+            newToday,
+            netDelta: `${net > 0 ? `+${net}` : String(net)} net`,
+            recent: recent.length ? recent : tile.data.recent,
           },
-          snapshot: { metricKey: 'downloads_30d', value: total },
+          snapshot: { metricKey: 'open_issues', value: open },
+        }
+      }
+    }
+    catch {}
+    return { data: tile.data }
+  },
+})
+
+defineTile({
+  type: 'team-work',
+  name: 'Engineer Work Spotlight',
+  category: 'engineering',
+  defaultSpan: { cols: 2, rows: 1 },
+  defaultRefreshSeconds: 120,
+  async fetch(tile) {
+    const githubUser = String(tile.settings.githubUser ?? '').trim()
+    if (!githubUser) return { data: tile.data }
+    const token = resolveGithubToken()
+    const headers: Record<string, string> = {
+      'Accept': 'application/vnd.github+json',
+      'User-Agent': 'stacks-dashboard',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    }
+    try {
+      const [eventsRes, prsRes] = await Promise.all([
+        safeFetchText(`https://api.github.com/users/${encodeURIComponent(githubUser)}/events/public?per_page=30`, { headers, timeoutMs: 6000 }),
+        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`is:pr is:open author:${githubUser}`)}&per_page=1`, { headers, timeoutMs: 6000 }),
+      ])
+      if (eventsRes.ok) {
+        const events = JSON.parse(eventsRes.body) as any[]
+        const todayPrefix = new Date().toISOString().slice(0, 10)
+        const pushEvents = events.filter(e => e?.type === 'PushEvent')
+        const commitsToday = pushEvents
+          .filter(e => String(e.created_at ?? '').startsWith(todayPrefix))
+          .reduce((sum, e) => sum + Number(e.payload?.size ?? e.payload?.commits?.length ?? 1), 0)
+        const recentItems = pushEvents.slice(0, 2).map((e) => {
+          const repoShort = String(e.repo?.name ?? '').split('/').pop() || 'repo'
+          const msg = String(e.payload?.commits?.[0]?.message ?? 'pushed commits').split('\n')[0]
+          const mins = Math.max(1, Math.round((Date.now() - Date.parse(String(e.created_at ?? ''))) / 60000))
+          const ago = mins < 60 ? `${mins}m` : `${Math.round(mins / 60)}h`
+          return { repo: repoShort, title: msg, status: 'operational', ago }
+        })
+        const openPrs = prsRes.ok ? Number((JSON.parse(prsRes.body) as { total_count?: number }).total_count ?? tile.data.openPrs ?? 0) : Number(tile.data.openPrs ?? 0)
+        return {
+          data: {
+            ...tile.data,
+            commitsToday: commitsToday || Number(tile.data.commitsToday ?? 0),
+            openPrs,
+            items: recentItems.length ? recentItems : tile.data.items,
+          },
+          snapshot: { metricKey: 'commits_today', value: commitsToday },
         }
       }
     }
@@ -212,9 +423,7 @@ defineTile({
 })
 
 for (const passthrough of [
-  { type: 'team-work', name: 'Engineer Work Spotlight', category: 'engineering' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'ai-token-usage', name: 'AI Token Usage', category: 'analytics' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 60 },
-  { type: 'issues-tickets', name: 'Tickets & Issues', category: 'engineering' as const, defaultSpan: { cols: 2, rows: 1 }, defaultRefreshSeconds: 120 },
   { type: 'github-activity', name: 'GitHub Activity', category: 'engineering' as const, defaultSpan: { cols: 3, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'calendar', name: 'Team Calendar', category: 'team' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 300 },
   { type: 'team-presence', name: 'Team Presence', category: 'team' as const, defaultSpan: { cols: 1, rows: 2 }, defaultRefreshSeconds: 120 },
