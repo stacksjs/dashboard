@@ -195,6 +195,25 @@ export const STACKS_OPEN_SOURCE_ORGS = [
 
 export const STACKS_NPM_MAINTAINERS = ['chrisbreuer', 'glenn123'] as const
 
+export const STACKS_NPM_ORG_SCOPES = [
+  '@stacksjs/',
+  '@ts-cloud/',
+  '@dtsx/',
+  '@craft-native/',
+  '@pantry-pm/',
+  '@pickier/',
+  '@bughq/',
+  '@statushq/',
+  '@analyticshq/',
+  '@loghq/',
+] as const
+
+function isOrgPackage(name: string, repoUrl: string, orgSet: Set<string>): boolean {
+  if (STACKS_NPM_ORG_SCOPES.some(scope => name.startsWith(scope))) return true
+  const match = repoUrl.toLowerCase().match(/github\.com\/([^/]+)\//)
+  return Boolean(match?.[1] && orgSet.has(match[1]))
+}
+
 function fmtCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k`
@@ -205,7 +224,8 @@ function resolveGithubToken(): string {
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
 }
 
-async function discoverAllNpmPackages(maintainers: readonly string[]): Promise<string[]> {
+async function discoverOrgNpmPackages(maintainers: readonly string[], orgs: readonly string[]): Promise<string[]> {
+  const orgSet = new Set(orgs.map(o => o.toLowerCase()))
   const discovered = new Set<string>()
   for (const maintainer of maintainers) {
     let from = 0
@@ -213,10 +233,12 @@ async function discoverAllNpmPackages(maintainers: readonly string[]): Promise<s
       const url = `https://registry.npmjs.org/-/v1/search?text=maintainer:${encodeURIComponent(maintainer)}&size=250&from=${from}`
       const res = await safeFetchText(url, { timeoutMs: 8000 })
       if (!res.ok) break
-      const json = JSON.parse(res.body) as { total?: number; objects?: Array<{ package?: { name?: string } }> }
+      const json = JSON.parse(res.body) as { total?: number; objects?: Array<{ package?: { name?: string; links?: { repository?: string } } }> }
       const objs = json.objects ?? []
       for (const obj of objs) {
-        if (obj.package?.name) discovered.add(obj.package.name)
+        const name = String(obj.package?.name ?? '')
+        const repo = String(obj.package?.links?.repository ?? '')
+        if (name && isOrgPackage(name, repo, orgSet)) discovered.add(name)
       }
       from += objs.length
       if (objs.length < 250 || from >= Number(json.total ?? 0)) break
@@ -290,7 +312,7 @@ defineTile({
       : []
 
     try {
-      const discovered = await discoverAllNpmPackages(maintainers)
+      const discovered = await discoverOrgNpmPackages(maintainers, orgs)
       const allPackages = [...new Set([...discovered, ...extraPackages])]
       if (allPackages.length > 0) {
         const ranked = await fetchNpmDownloadsBatch(allPackages)
@@ -380,6 +402,11 @@ defineTile({
   async fetch(tile) {
     const githubUser = String(tile.settings.githubUser ?? '').trim()
     if (!githubUser) return { data: tile.data }
+    const orgs = Array.isArray(tile.settings.orgs)
+      ? tile.settings.orgs.map(String)
+      : [...STACKS_OPEN_SOURCE_ORGS]
+    const orgSet = new Set(orgs.map(o => o.toLowerCase()))
+    const orgQuery = orgs.slice(0, 8).map(o => `org:${o}`).join(' ')
     const token = resolveGithubToken()
     const headers: Record<string, string> = {
       'Accept': 'application/vnd.github+json',
@@ -389,12 +416,16 @@ defineTile({
     try {
       const [eventsRes, prsRes] = await Promise.all([
         safeFetchText(`https://api.github.com/users/${encodeURIComponent(githubUser)}/events/public?per_page=30`, { headers, timeoutMs: 6000 }),
-        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`is:pr is:open author:${githubUser}`)}&per_page=1`, { headers, timeoutMs: 6000 }),
+        safeFetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`${orgQuery} is:pr is:open author:${githubUser}`)}&per_page=1`, { headers, timeoutMs: 6000 }),
       ])
       if (eventsRes.ok) {
         const events = JSON.parse(eventsRes.body) as any[]
         const todayPrefix = new Date().toISOString().slice(0, 10)
-        const pushEvents = events.filter(e => e?.type === 'PushEvent')
+        const pushEvents = events.filter((e) => {
+          if (e?.type !== 'PushEvent') return false
+          const owner = String(e.repo?.name ?? '').split('/')[0]?.toLowerCase() ?? ''
+          return orgSet.has(owner)
+        })
         const commitsToday = pushEvents
           .filter(e => String(e.created_at ?? '').startsWith(todayPrefix))
           .reduce((sum, e) => sum + Number(e.payload?.size ?? e.payload?.commits?.length ?? 1), 0)
