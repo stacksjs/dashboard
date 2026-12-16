@@ -456,13 +456,81 @@ defineTile({
   },
 })
 
+function fmtMmSs(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${r < 10 ? '0' : ''}${r}`
+}
+
+async function detectMacNowPlaying(): Promise<Record<string, unknown> | null> {
+  if (process.platform !== 'darwin') return null
+  const script = [
+    'tell application "System Events"',
+    '  set musicRunning to (name of processes) contains "Music"',
+    '  set spotifyRunning to (name of processes) contains "Spotify"',
+    'end tell',
+    'if musicRunning then',
+    '  tell application "Music"',
+    '    if player state is playing then',
+    '      return "Apple Music||" & (name of current track) & "||" & (artist of current track) & "||" & (album of current track) & "||" & (player position as integer) & "||" & (duration of current track as integer)',
+    '    end if',
+    '  end tell',
+    'end if',
+    'if spotifyRunning then',
+    '  tell application "Spotify"',
+    '    if player state is playing then',
+    '      return "Spotify||" & (name of current track) & "||" & (artist of current track) & "||" & (album of current track) & "||" & (player position as integer) & "||" & ((duration of current track / 1000) as integer)',
+    '    end if',
+    '  end tell',
+    'end if',
+    'return ""',
+  ].join('\n')
+
+  try {
+    const proc = Bun.spawn(['osascript', '-e', script], { stdout: 'pipe', stderr: 'ignore' })
+    const timer = setTimeout(() => { try { proc.kill() } catch {} }, 1200)
+    const text = (await new Response(proc.stdout).text()).trim()
+    clearTimeout(timer)
+    if (!text || !text.includes('||')) return null
+    const [source, track, artist, album, posStr, durStr] = text.split('||')
+    const pos = Number(posStr) || 0
+    const dur = Math.max(1, Number(durStr) || 1)
+    return {
+      playing: true,
+      source: source || 'Apple Music',
+      track: track || 'Unknown Track',
+      artist: artist || 'Unknown Artist',
+      album: album || '',
+      progressPct: Math.min(100, Math.round((pos / dur) * 100)),
+      elapsed: fmtMmSs(pos),
+      duration: fmtMmSs(dur),
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+defineTile({
+  type: 'now-playing',
+  name: 'Now Playing',
+  category: 'media',
+  defaultSpan: { cols: 3, rows: 1 },
+  defaultRefreshSeconds: 15,
+  async fetch(tile) {
+    const live = await detectMacNowPlaying()
+    if (live) return { data: { ...tile.data, ...live } }
+    return { data: tile.data }
+  },
+})
+
 for (const passthrough of [
   { type: 'ai-token-usage', name: 'AI Token Usage', category: 'analytics' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 60 },
   { type: 'github-activity', name: 'GitHub Activity', category: 'engineering' as const, defaultSpan: { cols: 3, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'calendar', name: 'Team Calendar', category: 'team' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 300 },
   { type: 'team-presence', name: 'Team Presence', category: 'team' as const, defaultSpan: { cols: 1, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'metrics-sparkline', name: 'Metrics Sparkline', category: 'analytics' as const, defaultSpan: { cols: 2, rows: 1 }, defaultRefreshSeconds: 30 },
-  { type: 'now-playing', name: 'Now Playing', category: 'media' as const, defaultSpan: { cols: 2, rows: 1 }, defaultRefreshSeconds: 15 },
   { type: 'tasks-markdown', name: 'Sprint Priorities', category: 'engineering' as const, defaultSpan: { cols: 1, rows: 3 }, defaultRefreshSeconds: 60 },
   { type: 'deploy-feed', name: 'Production Deploys', category: 'operations' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 30 },
   { type: 'world-clocks', name: 'World Clocks', category: 'time' as const, defaultSpan: { cols: 1, rows: 1 }, defaultRefreshSeconds: 60 },

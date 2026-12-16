@@ -1,4 +1,4 @@
-{{-- Main.stx: Native macOS AppKit Stacks HQ · LA Wallboard (LA Weather, Chris & Glenn Work, AI Tokens, Tickets, Ecosystem Downloads). --}}
+{{-- Main.stx: Native macOS AppKit Stacks HQ · LA Wallboard (v4 Apple Liquid Glass + 10-Tile HQ Suite). --}}
 <script client>
 const activeBoard = state<'studio' | 'ops'>('studio')
 const boardTitle = state('Stacks HQ · LA')
@@ -6,15 +6,22 @@ const statusText = state('Live · Embedded Agent')
 const keepAwake = state(true)
 const fullscreen = state(false)
 const clockText = state('--:--:--')
-const tempText = state('23°')
-const conditionText = state('Los Angeles · Sunny 44%')
+const tempText = state('73°')
+const conditionText = state('Los Angeles · 23°C · 44%')
 const aiTotalText = state('14.8M')
-const aiCostText = state('$42.60 today · +18.4%')
+const aiCostText = state('$42.60 · +18.4%')
+const analyticsText = state('248.6k')
+const analyticsSub = state('418 live · +31.2%')
+const logRateText = state('4.2k/s')
+const logSub = state('99.4% 2xx · 0.08% err')
 const ticketsText = state('42 Open · 19 Closed · 7 New')
-const downloadsText = state('1.42M')
-const uptimeText = state('99.98% · 34ms')
+const downloadsText = state('19.47M')
+const downloadsSub = state('665 org pkgs · 15 orgs')
+const uptimeText = state('99.98%')
+const uptimeSub = state('Operational · 34ms avg')
 const nowTrack = state('Midnight City (Instrumental)')
-const nowArtist = state('M83 · LA Studio Audio')
+const nowSource = state('Apple Music')
+const nowArtist = state('M83 · AirPlay LA Studio')
 
 function tick(): void {
   clockText.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
@@ -29,24 +36,36 @@ async function loadBoard(slug: 'studio' | 'ops'): Promise<void> {
     if (board.name) boardTitle.set(board.name)
     for (const tile of board.tiles ?? []) {
       if (tile.type === 'time-weather') {
-        tempText.set(`${tile.data.tempC ?? 23}°`)
-        conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tile.data.condition ?? 'Sunny'} ${tile.data.humidity ?? 44}%`)
+        const tc = Number(tile.data.tempC ?? 23)
+        tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
+        conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
       }
       else if (tile.type === 'ai-token-usage') {
         aiTotalText.set(String(tile.data.totalTokens ?? '14.8M'))
-        aiCostText.set(`${tile.data.totalCost ?? '$42.60'} today · ${tile.data.delta ?? '+18.4%'}`)
+        aiCostText.set(`${tile.data.totalCost ?? '$42.60'} · ${tile.data.delta ?? '+18.4%'}`)
+      }
+      else if (tile.type === 'analytics-hq') {
+        analyticsText.set(String(tile.data.views24h ?? '248.6k'))
+        analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
+      }
+      else if (tile.type === 'log-hq') {
+        logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
+        logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
       }
       else if (tile.type === 'issues-tickets') {
         ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
       }
       else if (tile.type === 'ecosystem-downloads') {
-        downloadsText.set(String(tile.data.totalMonthly ?? '1.42M'))
+        downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
+        downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
       }
       else if (tile.type === 'uptime-status') {
-        uptimeText.set(`${tile.data.uptimePct ?? 99.98}% · ${tile.data.avgLatencyMs ?? 34}ms`)
+        uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
+        uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
       }
       else if (tile.type === 'now-playing') {
         nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
+        nowSource.set(String(tile.data.source ?? 'Apple Music'))
         nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.elapsed ?? '2:35'} / ${tile.data.duration ?? '4:03'}`)
       }
     }
@@ -73,19 +92,23 @@ async function toggleKeepAwake(): Promise<void> {
 onMount(() => {
   tick()
   const iv = setInterval(tick, 1000)
+  const syncIv = setInterval(() => { void loadBoard(activeBoard()) }, 30_000)
   void loadBoard('studio')
   const c = (globalThis as any).craft
   void c?.desktop?.setKeepAwake?.(true, 'Stacks Dashboard Wallboard')
-  return () => clearInterval(iv)
+  return () => {
+    clearInterval(iv)
+    clearInterval(syncIv)
+  }
 })
 </script>
 
-<View class="flex-1 flex-col bg-[#07090F] p-5 gap-4" testID="macos-dashboard">
-  <View class="flex-row items-center justify-between px-4 py-3 rounded-2xl bg-[#10141F] border border-white/10" material="hud">
+<View class="flex-1 flex-col bg-[#0B0D14] p-5 gap-4" testID="macos-dashboard">
+  <View class="flex-row items-center justify-between px-4 py-2.5 rounded-full bg-white/10 border border-white/20" material="hud">
     <View class="flex-row items-center gap-3">
-      <View class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-      <Text class="text-[15px] font-semibold text-white" :text="boardTitle()" />
-      <Text class="text-[12px] text-slate-400 font-mono" :text="statusText()" />
+      <View class="w-2.5 h-2.5 rounded-full bg-[#30D158] animate-pulse" />
+      <Text class="text-[14px] font-semibold text-white" :text="boardTitle()" />
+      <Text class="text-[12px] text-white/60 font-mono" :text="statusText()" />
     </View>
     <View class="flex-row items-center gap-2">
       <Button title="Stacks HQ" @click="loadBoard('studio')" />
@@ -97,84 +120,97 @@ onMount(() => {
   </View>
 
   <View class="flex-1 grid grid-cols-5 grid-rows-4 gap-4">
-    <View class="col-start-1 col-end-3 row-start-1 row-end-2 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between" material="glass">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">Los Angeles · Time &amp; Weather</Text>
+    <View class="col-start-1 col-end-3 row-start-1 row-end-2 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-white/60 uppercase">Los Angeles</Text>
       <View class="flex-row items-end justify-between">
-        <Text class="text-[36px] font-bold font-mono tabular-nums text-white" :text="clockText()" />
+        <Text class="text-[36px] font-semibold font-mono tabular-nums text-white" :text="clockText()" />
         <View class="flex-col items-end">
-          <Text class="text-[28px] font-bold font-mono tabular-nums text-amber-300" :text="tempText()" />
-          <Text class="text-[12px] text-slate-400" :text="conditionText()" />
+          <Text class="text-[28px] font-semibold font-mono tabular-nums text-[#FFD60A]" :text="tempText()" />
+          <Text class="text-[12px] text-white/65" :text="conditionText()" />
         </View>
       </View>
     </View>
 
-    <View class="col-start-3 col-end-5 row-start-1 row-end-3 rounded-2xl bg-[#10141F] border border-indigo-400/20 p-5 flex-col justify-between">
+    <View class="col-start-3 col-end-5 row-start-1 row-end-2 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
       <View class="flex-row items-center justify-between">
-        <Text class="text-[11px] font-semibold text-indigo-300 uppercase">Chris · Work (14 commits)</Text>
-        <Text class="text-[11px] font-mono text-emerald-400">● In LA Studio</Text>
-      </View>
-      <View class="flex-col gap-2">
-        <Text class="text-[13px] text-white">craft: feat(tvos) native Apple TV host, Focus Engine &amp; Top Shelf</Text>
-        <Text class="text-[13px] text-slate-200">stx: feat(native) 2D weighted CSS Grid IR, SVG gradients &amp; tvos:</Text>
-        <Text class="text-[13px] text-slate-300">stacks: feat(buddy) build:tvos, dev:tvos &amp; TvosMobileConfig</Text>
-      </View>
-    </View>
-
-    <View class="col-start-5 col-end-6 row-start-1 row-end-3 rounded-2xl bg-[#10141F] border border-emerald-400/20 p-5 flex-col justify-between">
-      <View class="flex-row items-center justify-between">
-        <Text class="text-[11px] font-semibold text-emerald-300 uppercase">Glenn · Work</Text>
-        <Text class="text-[11px] font-mono text-indigo-300">11 commits</Text>
-      </View>
-      <View class="flex-col gap-2">
-        <Text class="text-[12px] text-white">stacks: ORM compiled query caching</Text>
-        <Text class="text-[12px] text-slate-300">cloud: zero-downtime edge rollouts</Text>
-        <Text class="text-[12px] text-slate-400">buddy: queue graceful drain &amp; metrics</Text>
-      </View>
-    </View>
-
-    <View class="col-start-1 col-end-3 row-start-2 row-end-4 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">Team AI Token Usage</Text>
-      <View class="flex-row items-baseline gap-3">
-        <Text class="text-[32px] font-bold font-mono tabular-nums text-indigo-300" :text="aiTotalText()" />
-        <Text class="text-[12px] font-mono text-slate-400" :text="aiCostText()" />
+        <Text class="text-[11px] font-semibold text-white uppercase">Chris · Work</Text>
+        <Text class="text-[11px] font-mono text-[#30D158]">● In LA Studio · 14 commits</Text>
       </View>
       <View class="flex-col gap-1.5">
-        <Text class="text-[12px] text-white font-mono">Chris     8.4M · $24.10 (Gemini 4 / Claude)</Text>
-        <Text class="text-[12px] text-emerald-300 font-mono">Glenn     5.1M · $14.80 (Claude / Codex)</Text>
-        <Text class="text-[12px] text-sky-300 font-mono">CI Agents 1.3M ·  $3.70 (ReviewOS)</Text>
+        <Text class="text-[12px] text-white">craft: native Apple TV host, Focus Engine &amp; Top Shelf</Text>
+        <Text class="text-[12px] text-white/80">pantry: tvOS App Store Connect &amp; TestFlight release</Text>
       </View>
     </View>
 
-    <View class="col-start-3 col-end-5 row-start-3 row-end-4 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">Tickets &amp; Issues · stacksjs</Text>
-      <Text class="text-[20px] font-bold font-mono tabular-nums text-white" :text="ticketsText()" />
-      <Text class="text-[12px] text-emerald-400 font-mono">-12 net burn-down today</Text>
+    <View class="col-start-5 col-end-6 row-start-1 row-end-2 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-[#64D2FF] uppercase">Glenn · Work</Text>
+      <Text class="text-[15px] font-semibold text-white">11 commits · 2 PRs</Text>
+      <Text class="text-[12px] text-white/75">stacks: ORM query cache</Text>
     </View>
 
-    <View class="col-start-5 col-end-6 row-start-3 row-end-5 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">Service Uptime</Text>
-      <Text class="text-[20px] font-bold font-mono tabular-nums text-emerald-400" :text="uptimeText()" />
-      <View class="flex-col gap-1.5">
-        <Text class="text-[12px] text-slate-200">● stacksjs.com · 26ms</Text>
-        <Text class="text-[12px] text-slate-200">● registry.pantry.dev · 39ms</Text>
-        <Text class="text-[12px] text-slate-200">● statushq.org · 31ms</Text>
+    <View class="col-start-1 col-end-3 row-start-2 row-end-3 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-white/60 uppercase">AI Token Usage</Text>
+      <View class="flex-row items-baseline justify-between">
+        <Text class="text-[30px] font-semibold font-mono tabular-nums text-white" :text="aiTotalText()" />
+        <Text class="text-[12px] font-mono text-[#30D158]" :text="aiCostText()" />
+      </View>
+      <Text class="text-[12px] font-mono text-white/75">Chris 8.4M · Glenn 5.1M · CI 1.3M</Text>
+    </View>
+
+    <View class="col-start-3 col-end-5 row-start-2 row-end-3 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-[#64D2FF] uppercase">AnalyticsHQ</Text>
+      <View class="flex-row items-baseline justify-between">
+        <Text class="text-[30px] font-semibold font-mono tabular-nums text-white" :text="analyticsText()" />
+        <Text class="text-[12px] font-mono text-[#30D158]" :text="analyticsSub()" />
+      </View>
+      <Text class="text-[12px] font-mono text-white/70">github.com 84.2k · stacksjs.com 62.9k · x.com 31.4k</Text>
+    </View>
+
+    <View class="col-start-5 col-end-6 row-start-2 row-end-4 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-[#30D158] uppercase">StatusHQ</Text>
+      <View class="flex-col gap-1">
+        <Text class="text-[30px] font-semibold font-mono tabular-nums text-white" :text="uptimeText()" />
+        <Text class="text-[12px] text-[#30D158]" :text="uptimeSub()" />
+      </View>
+      <View class="flex-col gap-1">
+        <Text class="text-[12px] text-white/85">● stacksjs.com · 26ms</Text>
+        <Text class="text-[12px] text-white/85">● bughq.org · 32ms</Text>
+        <Text class="text-[12px] text-white/85">● statushq.org · 31ms</Text>
+        <Text class="text-[12px] text-white/85">● analyticshq.org · 38ms</Text>
       </View>
     </View>
 
-    <View class="col-start-1 col-end-3 row-start-4 row-end-5 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">Stacks Ecosystem Downloads (30d)</Text>
-      <View class="flex-row items-baseline gap-2">
-        <Text class="text-[28px] font-bold font-mono tabular-nums text-emerald-300" :text="downloadsText()" />
-        <Text class="text-[12px] font-mono text-emerald-400">+24.8% · stx / craft / stacks</Text>
-      </View>
+    <View class="col-start-1 col-end-3 row-start-3 row-end-4 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-[#FF9F0A] uppercase">BugHQ</Text>
+      <Text class="text-[18px] font-semibold font-mono tabular-nums text-white" :text="ticketsText()" />
+      <Text class="text-[12px] text-white/70">#3145 tvOS Focus Guide · #3144 SQLite WAL tuning</Text>
     </View>
 
-    <View class="col-start-3 col-end-5 row-start-4 row-end-5 rounded-2xl bg-[#10141F] border border-white/10 p-5 flex-col justify-between">
-      <Text class="text-[11px] font-semibold text-slate-400 uppercase">LA Studio Audio</Text>
-      <View class="flex-col">
-        <Text class="text-[15px] font-semibold text-white" :text="nowTrack()" />
-        <Text class="text-[12px] text-slate-400" :text="nowArtist()" />
+    <View class="col-start-3 col-end-5 row-start-3 row-end-4 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-white/70 uppercase">LogHQ</Text>
+      <View class="flex-row items-baseline justify-between">
+        <Text class="text-[28px] font-semibold font-mono tabular-nums text-white" :text="logRateText()" />
+        <Text class="text-[12px] font-mono text-[#30D158]" :text="logSub()" />
       </View>
+      <Text class="text-[11px] font-mono text-white/75">INFO edge-router POST /api/tv/pair/confirm 200 14ms</Text>
+    </View>
+
+    <View class="col-start-1 col-end-3 row-start-4 row-end-5 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <Text class="text-[11px] font-semibold text-[#30D158] uppercase">Stacks Ecosystem</Text>
+      <View class="flex-row items-baseline justify-between">
+        <Text class="text-[30px] font-semibold font-mono tabular-nums text-white" :text="downloadsText()" />
+        <Text class="text-[12px] font-mono text-white/75" :text="downloadsSub()" />
+      </View>
+      <Text class="text-[11px] font-mono text-white/70">ts-webp 5.43M · ts-cloud 494k · @ts-cloud/core 484k</Text>
+    </View>
+
+    <View class="col-start-3 col-end-6 row-start-4 row-end-5 rounded-2xl bg-white/10 border border-white/20 p-4 flex-col justify-between" material="glass">
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[11px] font-semibold text-white/60 uppercase">LA Studio Audio</Text>
+        <Text class="text-[11px] font-semibold text-[#FF375F]" :text="nowSource()" />
+      </View>
+      <Text class="text-[18px] font-semibold text-white" :text="nowTrack()" />
+      <Text class="text-[12px] text-white/70" :text="nowArtist()" />
     </View>
   </View>
 </View>

@@ -1,9 +1,12 @@
 import { route } from '@stacksjs/router'
 import { handleDashboardApiRequest } from '../Dashboard/ApiHandler'
 import { openDashboardDb, seedDashboardDatabase } from '../Dashboard/Database'
+import { startTileRefreshLoop } from '../Dashboard/RefreshScheduler'
 
 // Ensure local SQLite DB & turnkey boards are ready on embedded macOS Agent boot.
-seedDashboardDatabase(openDashboardDb())
+const db = openDashboardDb()
+seedDashboardDatabase(db)
+startTileRefreshLoop(db)
 
 route.get('/api/health', req => handleDashboardApiRequest(req))
 route.get('/api/tile-definitions', req => handleDashboardApiRequest(req))

@@ -417,7 +417,7 @@ export function seedDashboardDatabase(db: Database): void {
         { name: 'statushq.org', status: 'operational', latencyMs: 31, uptime: 100.0 },
         { name: 'analyticshq.org', status: 'operational', latencyMs: 38, uptime: 99.98 },
       ],
-    }, { urls: ['https://stacksjs.com', 'https://registry.pantry.dev'] }, 60],
+    }, { urls: ['https://stacksjs.com', 'https://bughq.org', 'https://statushq.org', 'https://analyticshq.org'] }, 60],
     ['tickets', 'issues-tickets', 'BugHQ', 'a3:b3', {
       open: 42, closedToday: 19, newToday: 7, netDelta: '-12 net',
       recent: [

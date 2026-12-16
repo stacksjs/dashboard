@@ -23,7 +23,7 @@ const editorNotice = state('')
 const pairCodeInput = state('')
 const pairNotice = state('')
 const lastUpdated = state('Live')
-const backdropMode = state<'sonoma-horizon' | 'sonoma-motion' | 'radial-sky'>('sonoma-horizon')
+const backdropMode = useLocalStorage<'sonoma-horizon' | 'sonoma-motion' | 'radial-sky'>('stacks.dash.scene', 'sonoma-horizon')
 
 function cycleBackdrop(): void {
   const order: Array<'sonoma-horizon' | 'sonoma-motion' | 'radial-sky'> = ['sonoma-horizon', 'sonoma-motion', 'radial-sky']
@@ -71,6 +71,27 @@ onMount(() => {
   })
   es.onerror = () => connectionStatus.set('reconnecting')
   return () => es.close()
+})
+
+useEventListener('keydown', (e: KeyboardEvent) => {
+  const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.key === 'Escape') {
+    editorOpen.set(false)
+    pairModalOpen.set(false)
+  }
+  else if (e.key === 'r' || e.key === 'R') {
+    void refreshNow()
+  }
+  else if (e.key === 's' || e.key === 'S') {
+    cycleBackdrop()
+  }
+  else if (e.key === 'l' || e.key === 'L') {
+    editorOpen.set(!editorOpen())
+  }
+  else if (e.key === 'p' || e.key === 'P') {
+    pairModalOpen.set(!pairModalOpen())
+  }
 })
 </script>
 
