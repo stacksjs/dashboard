@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract release notes
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if grep -q "^## ${TAG}" CHANGELOG.md 2>/dev/null; then
+            awk "/^## ${TAG}/{flag=1; next} /^## v/{flag=0} flag" CHANGELOG.md > release_notes.md
+          else
+            echo "Release ${TAG}" > release_notes.md
+          fi
+          if echo "${TAG}" | grep -qE -- '-(alpha|beta|rc)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          FLAGS="--title ${TAG} --notes-file release_notes.md"
+          if [ "${{ steps.notes.outputs.prerelease }}" = "true" ]; then
+            FLAGS="${FLAGS} --prerelease"
+          fi
+          gh release view "${TAG}" >/dev/null 2>&1 || gh release create "${TAG}" ${FLAGS}
