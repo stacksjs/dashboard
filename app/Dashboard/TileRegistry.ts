@@ -208,7 +208,10 @@ export const STACKS_NPM_ORG_SCOPES = [
   '@loghq/',
 ] as const
 
+export const STACKS_EXTRA_ORG_PACKAGES = ['very-good-adblock'] as const
+
 function isOrgPackage(name: string, repoUrl: string, orgSet: Set<string>): boolean {
+  if ((STACKS_EXTRA_ORG_PACKAGES as readonly string[]).includes(name)) return true
   if (STACKS_NPM_ORG_SCOPES.some(scope => name.startsWith(scope))) return true
   const match = repoUrl.toLowerCase().match(/github\.com\/([^/]+)\//)
   return Boolean(match?.[1] && orgSet.has(match[1]))
@@ -308,8 +311,8 @@ defineTile({
       ? tile.settings.orgs.map(String)
       : [...STACKS_OPEN_SOURCE_ORGS]
     const extraPackages = Array.isArray(tile.settings.packages)
-      ? tile.settings.packages.map(String)
-      : []
+      ? [...STACKS_EXTRA_ORG_PACKAGES, ...tile.settings.packages.map(String)]
+      : [...STACKS_EXTRA_ORG_PACKAGES]
 
     try {
       const discovered = await discoverOrgNpmPackages(maintainers, orgs)

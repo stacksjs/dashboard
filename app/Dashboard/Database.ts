@@ -433,7 +433,7 @@ export function seedDashboardDatabase(db: Database): void {
       ],
     }, {}, 30],
     ['downloads', 'ecosystem-downloads', 'Stacks Ecosystem', 'a4:b4', {
-      totalMonthly: '19.47M', delta: '+24.8%', packageCount: 664, orgCount: 15,
+      totalMonthly: '19.47M', delta: '+24.8%', packageCount: 665, orgCount: 15,
       series: [12.1, 13.4, 14.8, 15.6, 16.9, 18.2, 19.47],
       packages: [
         { name: '@stacksjs/ts-webp', downloads: '5.43M' },
