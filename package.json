@@ -1,7 +1,7 @@
 {
   "name": "dashboard",
   "type": "module",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Stacks Dashboard — Modernized real-time wallboard for Web, macOS AppKit, and Apple TV tvOS",
   "engines": {
