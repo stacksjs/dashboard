@@ -1,4 +1,4 @@
-{{-- IssuesTicketsTile: Apple Reminders / Status-inspired ticket velocity & triage widget. --}}
+{{-- IssuesTicketsTile: BugHQ triage & issue velocity widget with custom bug emblem and team avatars. --}}
 <script server>
 const data = $props.data ?? {}
 const openCount = data.open ?? 42
@@ -8,34 +8,47 @@ const netDelta = data.netDelta ?? '-12 net'
 const recent = Array.isArray(data.recent) ? data.recent.slice(0, 2) : []
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-2.5">
+<View class="flex-1 flex flex-col justify-between gap-2">
   <View class="flex flex-row items-center justify-between gap-3">
-    <View class="grid grid-cols-3 gap-3 flex-1">
-      <View class="flex flex-col">
-        <Text class="text-[10px] tvos:text-sm font-medium uppercase tracking-[0.06em] text-white/55">Open</Text>
-        <Text class="text-2xl tvos:text-4xl font-semibold tabular-nums tracking-tight text-white mt-0.5">{{ openCount }}</Text>
+    <View class="flex flex-row items-center gap-2.5 flex-1">
+      <View class="w-8 h-8 tvos:w-10 tvos:h-10 rounded-xl bg-[#FF453A]/20 border border-[#FF453A]/35 flex items-center justify-center shrink-0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="13" r="5" stroke="#FF6961" stroke-width="2" />
+          <path d="M9 8V6a3 3 0 0 1 6 0v2M4 13h3M17 13h3M6 9l2 1.5M18 9l-2 1.5M6 17l2-1.5M18 17l-2-1.5" stroke="#FF9F0A" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
       </View>
-      <View class="flex flex-col border-l border-white/15 pl-3">
-        <Text class="text-[10px] tvos:text-sm font-medium uppercase tracking-[0.06em] text-white/55">Closed today</Text>
-        <Text class="text-2xl tvos:text-4xl font-semibold tabular-nums tracking-tight text-[#30D158] mt-0.5">{{ closedToday }}</Text>
-      </View>
-      <View class="flex flex-col border-l border-white/15 pl-3">
-        <Text class="text-[10px] tvos:text-sm font-medium uppercase tracking-[0.06em] text-white/55">New today</Text>
-        <Text class="text-2xl tvos:text-4xl font-semibold tabular-nums tracking-tight text-[#FF9F0A] mt-0.5">{{ newToday }}</Text>
+      <View class="grid grid-cols-3 gap-2.5 flex-1">
+        <View class="flex flex-col">
+          <Text class="text-[10px] tvos:text-xs font-medium uppercase tracking-[0.06em] text-white/55">Open</Text>
+          <Text class="text-xl tvos:text-3xl font-semibold tabular-nums tracking-tight text-white">{{ openCount }}</Text>
+        </View>
+        <View class="flex flex-col border-l border-white/15 pl-2.5">
+          <Text class="text-[10px] tvos:text-xs font-medium uppercase tracking-[0.06em] text-white/55">Closed</Text>
+          <Text class="text-xl tvos:text-3xl font-semibold tabular-nums tracking-tight text-[#30D158]">{{ closedToday }}</Text>
+        </View>
+        <View class="flex flex-col border-l border-white/15 pl-2.5">
+          <Text class="text-[10px] tvos:text-xs font-medium uppercase tracking-[0.06em] text-white/55">New</Text>
+          <Text class="text-xl tvos:text-3xl font-semibold tabular-nums tracking-tight text-[#FF9F0A]">{{ newToday }}</Text>
+        </View>
       </View>
     </View>
-    <Text class="text-[11px] tvos:text-base font-medium tabular-nums px-2.5 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 whitespace-nowrap shrink-0">{{ netDelta }}</Text>
+    <Text class="text-[10px] tvos:text-sm font-medium tabular-nums px-2.5 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 whitespace-nowrap shrink-0">{{ netDelta }}</Text>
   </View>
 
-  <View class="flex flex-col gap-1.5">
+  <View class="flex flex-col gap-1">
     @foreach(recent as ticket)
-      <View class="dash-well rounded-2xl px-3 py-1.5 flex flex-row items-center justify-between gap-2">
+      <View class="dash-well rounded-2xl px-2.5 py-1.5 flex flex-row items-center justify-between gap-2">
         <View class="flex flex-row items-center gap-2 min-w-0 flex-1">
           <StatusDot status="{{ ticket.state === 'closed' ? 'operational' : 'degraded' }}" pulse="false" size="6" />
-          <Text class="text-[10px] tvos:text-sm font-mono text-white/65 shrink-0">{{ ticket.id }}</Text>
-          <Text class="text-xs tvos:text-base text-white/95 truncate flex-1" numberOfLines="1">{{ ticket.title }}</Text>
+          <Text class="text-[10px] tvos:text-sm font-mono text-white/60 shrink-0">{{ ticket.id }}</Text>
+          <Text class="text-[11px] tvos:text-sm text-white/95 truncate flex-1" numberOfLines="1">{{ ticket.title }}</Text>
         </View>
-        <Text class="text-[10px] tvos:text-sm font-medium text-white/55 shrink-0">{{ ticket.assignee }}</Text>
+        <View class="flex flex-row items-center gap-1.5 shrink-0">
+          @if(ticket.avatar)
+            <img src="{{ ticket.avatar }}" alt="{{ ticket.assignee }}" class="w-4 h-4 rounded-full object-cover border border-white/25" />
+          @endif
+          <Text class="text-[10px] tvos:text-xs font-medium text-white/60">{{ ticket.assignee }}</Text>
+        </View>
       </View>
     @endforeach
   </View>

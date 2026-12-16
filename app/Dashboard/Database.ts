@@ -373,52 +373,65 @@ export function seedDashboardDatabase(db: Database): void {
         { hour: '17:00', tempC: 21 }, { hour: '18:00', tempC: 19 },
       ],
     }, { lat: 34.0522, lng: -118.2437, unit: 'C', timezone: 'America/Los_Angeles' }, 900],
-    ['chris-work', 'team-work', 'Chris · Work', 'c1:d2', {
-      person: 'Chris', role: 'Founder & Core', status: 'In LA Studio', tone: 'operational',
-      focus: 'Craft tvOS, STX Native & Stacks Dashboard', commitsToday: 14, openPrs: 3, accent: '#6366f1',
+    ['chris-work', 'team-work', 'Chris · Work', 'c1:d1', {
+      person: 'Chris', avatar: '/assets/avatars/chris.jpg', role: 'Founder & Core', status: 'In LA Studio', tone: 'operational',
+      focus: 'Craft tvOS, STX Native & Pantry', commitsToday: 14, openPrs: 3, accent: '#30D158',
       items: [
         { repo: 'craft', title: 'feat(tvos): native Apple TV host, Focus Engine & Top Shelf', status: 'operational', ago: '12m' },
-        { repo: 'stx', title: 'feat(native): 2D weighted CSS Grid IR, SVG gradients & tvos: variants', status: 'operational', ago: '28m' },
-        { repo: 'stacks', title: 'feat(buddy): add build:tvos, dev:tvos & TvosMobileConfig', status: 'operational', ago: '45m' },
-        { repo: 'dashboard', title: 'feat: cross-platform Stacks Dashboard (Web + macOS + tvOS)', status: 'degraded', ago: 'now' },
+        { repo: 'pantry', title: 'feat(tvos): App Store Connect, TestFlight & altool release', status: 'operational', ago: '24m' },
       ],
       velocity: [6, 9, 8, 12, 11, 15, 14],
     }, { githubUser: 'chrisbbreuer' }, 120],
-    ['glenn-work', 'team-work', 'Glenn · Work', 'e1:e2', {
-      person: 'Glenn', role: 'Core Engineering', status: 'Deep Focus', tone: 'accent',
-      focus: 'Stacks ORM, Cloud Edge & DX', commitsToday: 11, openPrs: 2, accent: '#10b981',
+    ['glenn-work', 'team-work', 'Glenn · Work', 'e1:e1', {
+      person: 'Glenn', avatar: '/assets/avatars/glenn.jpg', role: 'Core', status: 'Focus', tone: 'accent',
+      focus: 'ORM & Cloud', commitsToday: 11, openPrs: 2, accent: '#64D2FF',
       items: [
-        { repo: 'stacks', title: 'perf(orm): compiled query builder caching & SQLite WAL tuning', status: 'operational', ago: '19m' },
-        { repo: 'cloud', title: 'feat(deploy): zero-downtime edge rollouts & health probes', status: 'operational', ago: '1h' },
-        { repo: 'buddy', title: 'fix(queue): graceful worker drain & telemetry metrics', status: 'operational', ago: '2h' },
+        { repo: 'stacks', title: 'perf(orm): query cache', status: 'operational', ago: '19m' },
+        { repo: 'cloud', title: 'feat(edge): zero-downtime', status: 'operational', ago: '1h' },
       ],
       velocity: [5, 7, 9, 8, 10, 12, 11],
-    }, { githubUser: 'glennmichael' }, 120],
-    ['ai-tokens', 'ai-token-usage', 'AI Token Usage', 'a2:b3', {
+    }, { githubUser: 'glennmichael123' }, 120],
+    ['ai-tokens', 'ai-token-usage', 'AI Token Usage', 'a2:b2', {
       totalTokens: '14.8M', totalCost: '$42.60', delta: '+18.4%',
       series: [8.2, 9.5, 11.1, 10.4, 12.6, 13.9, 14.8],
       members: [
-        { name: 'Chris', model: 'Gemini 4 · Claude', tokens: '8.4M', cost: '$24.10', pct: 74, color: '#6366f1', tone: 'operational', active: true },
-        { name: 'Glenn', model: 'Claude · Codex', tokens: '5.1M', cost: '$14.80', pct: 52, color: '#10b981', tone: 'accent', active: true },
-        { name: 'CI Agents', model: 'Flash · ReviewOS', tokens: '1.3M', cost: '$3.70', pct: 22, color: '#0ea5e9', tone: 'info', active: false },
+        { name: 'Chris', avatar: '/assets/avatars/chris.jpg', model: 'Claude · Gemini', tokens: '8.4M', cost: '$24.10', pct: 74, color: '#0A84FF', tone: 'operational', active: true },
+        { name: 'Glenn', avatar: '/assets/avatars/glenn.jpg', model: 'Claude · Codex', tokens: '5.1M', cost: '$14.80', pct: 52, color: '#30D158', tone: 'accent', active: true },
+        { name: 'CI Agents', model: 'Flash · Review', tokens: '1.3M', cost: '$3.70', pct: 22, color: '#FF9F0A', tone: 'info', active: false },
       ],
     }, {}, 60],
-    ['tickets', 'issues-tickets', 'Tickets & Issues', 'c3:d3', {
-      open: 42, closedToday: 19, newToday: 7, netDelta: '-12 net',
-      recent: [
-        { id: '#3145', title: 'tvOS Focus Engine Bento UIFocusGuide bridging', state: 'closed', assignee: 'Chris' },
-        { id: '#3144', title: 'SQLite WAL checkpoint tuning under high SSE fan-out', state: 'open', assignee: 'Glenn' },
+    ['analytics-hq', 'analytics-hq', 'AnalyticsHQ', 'c2:d2', {
+      activeVisitors: 418, views24h: '248.6k', delta: '+31.2%', bounceRate: '28.4%', avgSession: '3m 42s',
+      series: [142, 168, 154, 192, 218, 204, 249, 264, 286, 312, 348, 418],
+      sources: [
+        { name: 'github.com', visitors: '84.2k', pct: 48, color: '#0A84FF' },
+        { name: 'stacksjs.com', visitors: '62.9k', pct: 34, color: '#64D2FF' },
+        { name: 'x.com', visitors: '31.4k', pct: 18, color: '#30D158' },
       ],
-    }, { org: 'stacksjs' }, 120],
-    ['uptime', 'uptime-status', 'Service Uptime', 'e3:e4', {
+    }, {}, 60],
+    ['uptime', 'uptime-status', 'StatusHQ', 'e2:e3', {
       overall: 'operational', avgLatencyMs: 34, uptimePct: 99.98,
       monitors: [
         { name: 'stacksjs.com', status: 'operational', latencyMs: 26, uptime: 99.99 },
-        { name: 'registry.pantry.dev', status: 'operational', latencyMs: 39, uptime: 99.98 },
-        { name: 'api.statushq.org', status: 'operational', latencyMs: 31, uptime: 100.0 },
-        { name: 'docs.stacksjs.com', status: 'operational', latencyMs: 40, uptime: 99.97 },
+        { name: 'bughq.org', status: 'operational', latencyMs: 32, uptime: 99.99 },
+        { name: 'statushq.org', status: 'operational', latencyMs: 31, uptime: 100.0 },
+        { name: 'analyticshq.org', status: 'operational', latencyMs: 38, uptime: 99.98 },
       ],
     }, { urls: ['https://stacksjs.com', 'https://registry.pantry.dev'] }, 60],
+    ['tickets', 'issues-tickets', 'BugHQ', 'a3:b3', {
+      open: 42, closedToday: 19, newToday: 7, netDelta: '-12 net',
+      recent: [
+        { id: '#3145', title: 'tvOS Focus Engine Bento UIFocusGuide bridging', state: 'closed', assignee: 'Chris', avatar: '/assets/avatars/chris.jpg' },
+        { id: '#3144', title: 'SQLite WAL checkpoint tuning under high SSE fan-out', state: 'open', assignee: 'Glenn', avatar: '/assets/avatars/glenn.jpg' },
+      ],
+    }, { org: 'stacksjs' }, 120],
+    ['log-hq', 'log-hq', 'LogHQ', 'c3:d3', {
+      ratePerSec: '4.2k/s', okPct: 99.4, warnPct: 0.52, errPct: 0.08,
+      entries: [
+        { level: 'INFO', service: 'edge-router', message: 'POST /api/tv/pair/confirm 200 14ms', ago: '2s' },
+        { level: 'WARN', service: 'queue-worker', message: 'retry #1 npm-downloads-sync backoff 1.5s', ago: '19s' },
+      ],
+    }, {}, 30],
     ['downloads', 'ecosystem-downloads', 'Stacks Ecosystem', 'a4:b4', {
       totalMonthly: '1.42M', delta: '+24.8%',
       series: [820, 910, 980, 1050, 1180, 1290, 1420],
@@ -429,9 +442,9 @@ export function seedDashboardDatabase(db: Database): void {
         { name: 'ts-css', downloads: '228k' },
       ],
     }, { packages: ['@stacksjs/stx', 'craft-native', 'stacks', '@stacksjs/ts-css'] }, 1800],
-    ['now-playing', 'now-playing', 'LA Studio Audio', 'c4:d4', {
-      playing: true, track: 'Midnight City (Instrumental)', artist: 'M83', album: 'Hurry Up, We\'re Dreaming',
-      progressPct: 64, elapsed: '2:35', duration: '4:03',
+    ['now-playing', 'now-playing', 'LA Studio Audio', 'c4:e4', {
+      playing: true, source: 'Apple Music', track: 'Midnight City (Instrumental)', artist: 'M83', album: 'Hurry Up, We\'re Dreaming',
+      upNext: 'Intro - The xx', progressPct: 64, elapsed: '2:35', duration: '4:03',
     }, {}, 15],
   ]
 

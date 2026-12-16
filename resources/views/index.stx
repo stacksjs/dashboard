@@ -121,6 +121,10 @@ onMount(() => {
             <AiTokenUsageTile :data="tile.data" />
           @elseif(tile.type === 'issues-tickets')
             <IssuesTicketsTile :data="tile.data" />
+          @elseif(tile.type === 'analytics-hq')
+            <AnalyticsHqTile :data="tile.data" />
+          @elseif(tile.type === 'log-hq')
+            <LogHqTile :data="tile.data" />
           @elseif(tile.type === 'ecosystem-downloads')
             <EcosystemDownloadsTile :data="tile.data" />
           @elseif(tile.type === 'github-activity')

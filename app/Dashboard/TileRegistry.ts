@@ -93,6 +93,28 @@ defineTile({
 })
 
 defineTile({
+  type: 'analytics-hq',
+  name: 'AnalyticsHQ',
+  category: 'analytics',
+  defaultSpan: { cols: 2, rows: 1 },
+  defaultRefreshSeconds: 60,
+  async fetch(tile) {
+    return { data: tile.data }
+  },
+})
+
+defineTile({
+  type: 'log-hq',
+  name: 'LogHQ',
+  category: 'operations',
+  defaultSpan: { cols: 2, rows: 1 },
+  defaultRefreshSeconds: 30,
+  async fetch(tile) {
+    return { data: tile.data }
+  },
+})
+
+defineTile({
   type: 'uptime-status',
   name: 'Service Uptime',
   category: 'operations',

@@ -1,0 +1,50 @@
+{{-- LogHqTile: LogHQ real-time structured log stream, level distribution bar, and throughput. --}}
+<script server>
+const data = $props.data ?? {}
+const ratePerSec = data.ratePerSec ?? '4.2k/s'
+const okPct = data.okPct ?? 99.4
+const warnPct = data.warnPct ?? 0.52
+const errPct = data.errPct ?? 0.08
+const entries = Array.isArray(data.entries) ? data.entries.slice(0, 2) : [
+  { level: 'INFO', service: 'edge-router', message: 'POST /api/tv/pair/confirm 200 14ms', ago: '2s' },
+  { level: 'WARN', service: 'queue-worker', message: 'retry #1 npm-downloads-sync backoff 1.5s', ago: '19s' },
+]
+</script>
+
+<View class="flex-1 flex flex-col justify-between gap-2">
+  <View class="flex flex-row items-center justify-between gap-2">
+    <View class="flex flex-row items-center gap-2.5">
+      <View class="w-8 h-8 tvos:w-10 tvos:h-10 rounded-xl bg-[#BF5AF2]/20 border border-[#BF5AF2]/35 flex items-center justify-center shrink-0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <path d="M4 7h16M4 12h11M4 17h14" stroke="#E5E5EA" stroke-width="2.2" stroke-linecap="round" />
+          <circle cx="19" cy="12" r="2.2" fill="#30D158" />
+        </svg>
+      </View>
+      <View class="flex flex-col">
+        <View class="flex flex-row items-baseline gap-2">
+          <Text class="text-2xl tvos:text-4xl font-semibold font-mono tabular-nums tracking-[-0.03em] text-white">{{ ratePerSec }}</Text>
+          <Text class="text-[10px] tvos:text-sm font-mono text-[#30D158]">{{ okPct }}% 2xx</Text>
+        </View>
+        <Text class="text-[10px] tvos:text-sm font-mono text-white/55">{{ warnPct }}% warn · {{ errPct }}% err</Text>
+      </View>
+    </View>
+    <View class="flex flex-row items-center gap-1 w-24 h-2 rounded-full overflow-hidden bg-white/10">
+      <View style="width: 84%; background-color: #30D158;" class="h-full rounded-full" />
+      <View style="width: 11%; background-color: #FF9F0A;" class="h-full rounded-full" />
+      <View style="width: 5%; background-color: #FF453A;" class="h-full rounded-full" />
+    </View>
+  </View>
+
+  <View class="flex flex-col gap-1">
+    @foreach(entries as row)
+      <View class="dash-well rounded-2xl px-2.5 py-1.5 flex flex-row items-center justify-between gap-2">
+        <View class="flex flex-row items-center gap-2 min-w-0 flex-1">
+          <Text class="text-[9px] tvos:text-xs font-mono font-semibold px-1.5 py-0.5 rounded {{ row.level === 'ERR' ? 'bg-[#FF453A]/20 text-[#FF453A]' : row.level === 'WARN' ? 'bg-[#FF9F0A]/20 text-[#FF9F0A]' : 'bg-[#30D158]/20 text-[#30D158]' }} shrink-0">{{ row.level }}</Text>
+          <Text class="text-[10px] tvos:text-sm font-mono text-[#64D2FF] shrink-0">{{ row.service }}</Text>
+          <Text class="text-[11px] tvos:text-sm font-mono text-white/85 truncate flex-1" numberOfLines="1">{{ row.message }}</Text>
+        </View>
+        <Text class="text-[10px] tvos:text-sm font-mono text-white/45 shrink-0">{{ row.ago }}</Text>
+      </View>
+    @endforeach
+  </View>
+</View>

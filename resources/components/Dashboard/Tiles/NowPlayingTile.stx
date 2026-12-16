@@ -1,40 +1,58 @@
-{{-- NowPlayingTile: Apple Music Now Playing glass widget with glowing cover, AirPlay badge, and playhead. --}}
+{{-- NowPlayingTile: Wide Apple Music / Spotify / YouTube Music Studio Audio widget with source branding. --}}
 <script server>
 const data = $props.data ?? {}
 const track = data.track ?? 'Nothing Playing'
 const artist = data.artist ?? 'Studio Audio'
 const album = data.album ?? ''
+const source = (data.source ?? 'Apple Music') as string
+const upNext = data.upNext ?? 'Intro - The xx'
 const isIdle = track === 'Nothing Playing'
 const progressPct = isIdle ? 0 : Number(data.progressPct ?? 0)
 const elapsed = data.elapsed ?? '0:00'
 const duration = data.duration ?? '0:00'
+
+const sourceColor = source === 'Spotify' ? '#1DB954' : source === 'YouTube Music' ? '#FF0033' : '#FA243C'
 </script>
 
 <View class="flex-1 flex flex-col justify-between gap-2.5">
-  <View class="flex flex-row items-center gap-3.5">
-    <View class="w-12 h-12 tvos:w-16 tvos:h-16 rounded-2xl bg-gradient-to-br from-[#FF375F] via-[#FF9F0A] to-[#0A84FF] border border-white/25 shadow-lg flex items-center justify-center shrink-0">
-      <View class="flex flex-row items-end gap-0.5 h-5">
-        <View class="w-1 h-3 rounded-full bg-white eq-bar eq-bar-1" />
-        <View class="w-1 h-5 rounded-full bg-white eq-bar eq-bar-2" />
-        <View class="w-1 h-4 rounded-full bg-white/90 eq-bar eq-bar-3" />
+  <View class="flex flex-row items-center justify-between gap-4">
+    <View class="flex flex-row items-center gap-3.5 min-w-0 flex-1">
+      <View class="w-14 h-14 tvos:w-18 tvos:h-18 rounded-2xl bg-gradient-to-br from-[#FA243C] via-[#FF9F0A] to-[#0A84FF] border border-white/30 shadow-lg flex items-center justify-center shrink-0">
+        <View class="flex flex-row items-end gap-0.5 h-6">
+          <View class="w-1 h-3.5 rounded-full bg-white eq-bar eq-bar-1" />
+          <View class="w-1 h-6 rounded-full bg-white eq-bar eq-bar-2" />
+          <View class="w-1 h-4.5 rounded-full bg-white/90 eq-bar eq-bar-3" />
+        </View>
+      </View>
+      <View class="flex flex-col min-w-0 flex-1">
+        <View class="flex flex-row items-center gap-2">
+          <Text class="text-base tvos:text-2xl font-semibold tracking-tight text-white truncate" numberOfLines="1">{{ track }}</Text>
+          <View class="flex flex-row items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/14 border border-white/20 shrink-0">
+            <View style="width: 7px; height: 7px; border-radius: 9999px; background-color: {{ sourceColor }};" />
+            <Text class="text-[10px] tvos:text-sm font-semibold text-white whitespace-nowrap">{{ source }}</Text>
+          </View>
+        </View>
+        <Text class="text-xs tvos:text-base text-white/70 truncate mt-0.5" numberOfLines="1">{{ artist }}{{ album ? ` - ${album}` : '' }}</Text>
       </View>
     </View>
-    <View class="flex flex-col min-w-0 flex-1">
-      <Text class="text-sm tvos:text-xl font-semibold tracking-tight text-white truncate" numberOfLines="1">{{ track }}</Text>
-      <Text class="text-xs tvos:text-base text-white/70 truncate mt-0.5" numberOfLines="1">{{ artist }}{{ album ? ` - ${album}` : '' }}</Text>
+
+    <View class="flex flex-row items-center gap-2 shrink-0">
+      <View class="dash-well rounded-2xl px-3 py-1.5 flex flex-col items-end">
+        <Text class="text-[9px] tvos:text-xs font-medium uppercase tracking-[0.06em] text-white/50">Up next</Text>
+        <Text class="text-[11px] tvos:text-sm font-medium text-white/90 whitespace-nowrap">{{ upNext }}</Text>
+      </View>
+      <View class="dash-well rounded-2xl px-3 py-1.5 flex flex-col items-end">
+        <Text class="text-[9px] tvos:text-xs font-medium uppercase tracking-[0.06em] text-white/50">Output</Text>
+        <Text class="text-[11px] tvos:text-sm font-medium text-white/90 whitespace-nowrap">AirPlay · LA Studio</Text>
+      </View>
     </View>
-    <Text class="text-[10px] tvos:text-sm font-medium px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20 shrink-0">{{ isIdle ? 'Idle' : 'Playing' }}</Text>
   </View>
 
-  <View class="flex flex-row items-center justify-between gap-2 dash-well rounded-2xl px-3 py-1.5">
-    <Text class="text-[11px] tvos:text-sm font-medium text-white/75">AirPlay · LA Studio</Text>
-    <Text class="text-[10px] tvos:text-sm font-mono text-white/55">Lossless 24-bit</Text>
-  </View>
-
-  <View class="flex flex-col gap-1.5">
+  <View class="flex flex-col gap-1">
     <ProgressBar value="{{ progressPct }}" max="100" color="#ffffff" height="4" />
     <View class="flex flex-row items-center justify-between">
       <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-white/60">{{ elapsed }}</Text>
+      <Text class="text-[10px] tvos:text-sm font-mono text-white/45">Lossless 24-bit / 48kHz</Text>
       <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-white/60">{{ duration }}</Text>
     </View>
   </View>

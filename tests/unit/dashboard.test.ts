@@ -65,9 +65,9 @@ describe('Stacks Dashboard Core & API', () => {
 
     const studioRes = await handleDashboardApiRequest(new Request('http://localhost/api/boards/studio'), db)
     const studio = await studioRes.json() as { tiles: Array<{ tileKey: string; position: string }> }
-    expect(studio.tiles.length).toBe(8)
+    expect(studio.tiles.length).toBe(10)
     expect(studio.tiles.map(t => t.tileKey)).toEqual([
-      'time-weather', 'chris-work', 'glenn-work', 'ai-tokens', 'tickets', 'uptime', 'downloads', 'now-playing',
+      'time-weather', 'chris-work', 'glenn-work', 'ai-tokens', 'analytics-hq', 'uptime', 'tickets', 'log-hq', 'downloads', 'now-playing',
     ])
 
     // 2. Webhook push broadcasts live SSE event on TileBus
