@@ -1,4 +1,4 @@
-{{-- DashboardTile: Modernized Spatie <x-dashboard-tile> built on universal STX native primitives. --}}
+{{-- DashboardTile: Precision architectural tile surface built on universal STX native primitives. --}}
 <script server>
 import { parseGridPosition } from '~/app/Dashboard/GridPosition'
 
@@ -15,12 +15,12 @@ const statusDot = status === 'error' ? 'outage' : status === 'stale' ? 'degraded
   <Focusable
     hasTVPreferredFocus="{{ preferred }}"
     focusScale="1.03"
-    class="dash-tile flex-1 flex flex-col p-4 macos:p-4 tvos:p-7 rounded-2xl tvos:rounded-3xl bg-[#10141F] border border-white/10 focus:border-indigo-400 focus:shadow-2xl overflow-hidden"
+    class="dash-tile flex-1 flex flex-col p-4 macos:p-4 tvos:p-7 rounded-2xl tvos:rounded-3xl bg-[#111114] border border-white/[0.07] focus:border-zinc-200 focus:shadow-2xl overflow-hidden"
   >
     <View class="flex flex-row items-center justify-between mb-3">
-      <View class="flex flex-row items-center gap-2">
-        <StatusDot status="{{ statusDot }}" size="8" />
-        <Text class="text-xs tvos:text-lg font-semibold uppercase tracking-wider text-slate-400">{{ title }}</Text>
+      <View class="flex flex-row items-center gap-2 min-w-0">
+        <StatusDot status="{{ statusDot }}" size="6" />
+        <Text class="text-[11px] tvos:text-base font-medium tracking-[0.06em] uppercase text-zinc-400 truncate" numberOfLines="1">{{ title }}</Text>
       </View>
       @if(badge)
         <Badge tone="accent" label="{{ badge }}" />

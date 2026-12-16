@@ -1,4 +1,4 @@
-{{-- AiTokenUsageTile: Live AI token consumption, model mix, and per-member budgets (Chris, Glenn, etc.). --}}
+{{-- AiTokenUsageTile: Cockpit AI token burn rate, model mix bar, and per-member breakdown. --}}
 <script server>
 const data = $props.data ?? {}
 const totalTokens = data.totalTokens ?? '14.8M'
@@ -6,28 +6,59 @@ const totalCost = data.totalCost ?? '$42.60'
 const delta = data.delta ?? '+18.4%'
 const members = Array.isArray(data.members) ? data.members.slice(0, 4) : []
 const series = Array.isArray(data.series) ? data.series : [8.2, 9.5, 11.1, 10.4, 12.6, 13.9, 14.8]
+const models = Array.isArray(data.models) ? data.models : [
+  { name: 'Claude', share: 46, tokens: '6.8M', color: '#e4e4e7' },
+  { name: 'Gemini', share: 36, tokens: '5.4M', color: '#10b981' },
+  { name: 'Codex', share: 18, tokens: '2.6M', color: '#f59e0b' },
+]
 </script>
 
 <View class="flex-1 flex flex-col justify-between gap-3">
-  <View class="flex flex-row items-end justify-between gap-2">
-    <StatValue label="Tokens Today" value="{{ totalTokens }}" unit="{{ totalCost }}" delta="{{ delta }}" trend="up" />
-    <View class="w-28 tvos:w-44">
-      <Sparkline id="ai-tokens" :values="series" color="#818cf8" height="42" />
+  <View class="flex flex-row items-baseline justify-between gap-2">
+    <View class="flex flex-row items-baseline gap-2.5">
+      <Text class="text-4xl tvos:text-6xl font-semibold font-mono tabular-nums tracking-[-0.04em] text-zinc-50">{{ totalTokens }}</Text>
+      <Text class="text-sm tvos:text-xl font-mono tabular-nums text-zinc-400">{{ totalCost }}</Text>
+    </View>
+    <Text class="text-[11px] tvos:text-base font-mono tabular-nums px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">{{ delta }} today</Text>
+  </View>
+
+  <View class="dash-well rounded-xl p-3 flex flex-col gap-2">
+    <View class="flex flex-row items-center justify-between">
+      <Text class="text-[10px] tvos:text-sm font-mono uppercase tracking-[0.06em] text-zinc-500">Hourly token velocity</Text>
+      <Text class="text-[10px] tvos:text-sm font-mono text-zinc-400">24h window</Text>
+    </View>
+    <Sparkline id="ai-tokens" :values="series" color="#10b981" height="72" />
+  </View>
+
+  <View class="flex flex-col gap-1.5">
+    <View class="flex flex-row h-1.5 rounded-full overflow-hidden gap-0.5 bg-white/[0.04]">
+      @foreach(models as mod)
+        <View style="width: {{ mod.share }}%; background-color: {{ mod.color }};" class="h-full rounded-full" />
+      @endforeach
+    </View>
+    <View class="flex flex-row items-center justify-between gap-2">
+      @foreach(models as mod)
+        <View class="flex flex-row items-center gap-1.5">
+          <View style="width: 6px; height: 6px; border-radius: 9999px; background-color: {{ mod.color }};" />
+          <Text class="text-[11px] tvos:text-sm text-zinc-400">{{ mod.name }}</Text>
+          <Text class="text-[11px] tvos:text-sm font-mono tabular-nums text-zinc-200">{{ mod.tokens }}</Text>
+        </View>
+      @endforeach
     </View>
   </View>
 
-  <View class="flex flex-col gap-2.5">
+  <View class="flex flex-col gap-2 pt-2 border-t border-white/[0.06]">
     @foreach(members as m)
       <View class="flex flex-col gap-1">
-        <View class="flex flex-row items-center justify-between">
-          <View class="flex flex-row items-center gap-2">
-            <StatusDot status="{{ m.tone ?? 'accent' }}" pulse="{{ m.active }}" size="7" />
-            <Text class="text-xs tvos:text-lg font-semibold text-white">{{ m.name }}</Text>
-            <Text class="text-[11px] tvos:text-sm font-mono text-slate-400">{{ m.model }}</Text>
+        <View class="flex flex-row items-center justify-between gap-2">
+          <View class="flex flex-row items-center gap-2 min-w-0">
+            <StatusDot status="{{ m.tone === 'accent' ? 'operational' : (m.tone ?? 'operational') }}" pulse="{{ m.active }}" size="6" />
+            <Text class="text-xs tvos:text-lg font-medium text-zinc-100">{{ m.name }}</Text>
+            <Text class="text-[11px] tvos:text-sm font-mono text-zinc-500 truncate">{{ m.model }}</Text>
           </View>
-          <Text class="text-xs tvos:text-base font-mono tabular-nums text-indigo-300">{{ m.tokens }} · {{ m.cost }}</Text>
+          <Text class="text-xs tvos:text-base font-mono tabular-nums text-zinc-300 shrink-0">{{ m.tokens }} · {{ m.cost }}</Text>
         </View>
-        <ProgressBar value="{{ m.pct ?? 50 }}" max="100" color="{{ m.color ?? '#6366f1' }}" height="5" />
+        <ProgressBar value="{{ m.pct ?? 50 }}" max="100" color="{{ m.name === 'Chris' ? '#e4e4e7' : m.name === 'Glenn' ? '#10b981' : '#71717a' }}" height="4" />
       </View>
     @endforeach
   </View>

@@ -32,7 +32,7 @@ async function saveTilePosition(): Promise<void> {
     body: JSON.stringify({ position: editTilePos().trim().toLowerCase() }),
   })
   const data = await res.json() as { ok?: boolean; error?: string }
-  editorNotice.set(data.ok ? 'Tile position updated!' : (data.error || 'Position conflict'))
+  editorNotice.set(data.ok ? 'Tile position updated.' : (data.error || 'Position conflict.'))
 }
 
 async function refreshNow(): Promise<void> {
@@ -53,7 +53,7 @@ async function confirmPair(): Promise<void> {
     body: JSON.stringify({ boardSlug: currentSlug() }),
   })
   const data = await res.json() as { ok?: boolean; error?: string }
-  pairNotice.set(data.ok ? 'Apple TV paired cleanly!' : (data.error || 'Could not pair code.'))
+  pairNotice.set(data.ok ? 'Apple TV paired.' : (data.error || 'Could not pair code.'))
 }
 
 onMount(() => {
@@ -73,26 +73,32 @@ onMount(() => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ pageTitle }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles/dashboard.css" />
 </head>
-<body class="min-h-screen bg-[#07090F] text-slate-100 flex flex-col">
-  <header class="flex items-center justify-between px-6 py-3 border-b border-white/10 bg-[#0B0F19]/80 backdrop-blur-md">
+<body class="min-h-[100dvh] dash-canvas text-zinc-100 flex flex-col">
+  <header class="flex items-center justify-between px-5 py-2.5 border-b border-white/[0.07] bg-[#09090B]/85 backdrop-blur-md">
     <div class="flex items-center gap-3">
-      <StatusDot status="operational" pulse="true" size="9" />
-      <span class="text-sm font-semibold tracking-tight text-white">Stacks Dashboard</span>
-      <span class="text-xs text-slate-300 font-mono">· {{ board?.name }}</span>
+      <div class="w-6 h-6 rounded-md bg-zinc-100 text-zinc-950 font-mono text-xs font-bold flex items-center justify-center">S</div>
+      <span class="text-sm font-semibold tracking-tight text-zinc-50">Stacks Dashboard</span>
+      <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.05] text-zinc-400 border border-white/[0.07]">{{ board?.name }}</span>
     </div>
     <div class="flex items-center gap-2">
-      <span class="text-xs font-mono text-emerald-300/90" :text="lastUpdated()" />
-      <button type="button" @click="refreshNow()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200">Refresh</button>
-      <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200">Edit Layout</button>
-      <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-200">Pair Apple TV</button>
-      <a href="/settings" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200">Settings</a>
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 mr-1">
+        <StatusDot status="operational" pulse="true" size="6" />
+        <span class="text-[11px] font-mono text-emerald-400" :text="lastUpdated()" />
+      </div>
+      <button type="button" @click="refreshNow()" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.98] transition border border-white/[0.08] text-zinc-200">Refresh</button>
+      <button type="button" @click="editorOpen.set(!editorOpen())" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.98] transition border border-white/[0.08] text-zinc-200">Layout</button>
+      <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-100 hover:bg-white active:scale-[0.98] transition text-zinc-950">Pair Apple TV</button>
+      <a href="/settings" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white/[0.04] hover:bg-white/[0.09] active:scale-[0.98] transition border border-white/[0.08] text-zinc-200">Settings</a>
     </div>
   </header>
 
-  <main class="flex-1 p-5 flex flex-col">
-    <Grid columns="{{ board?.columns ?? 5 }}" rows="{{ board?.rows ?? 4 }}" gap="16" class="flex-1 min-h-[calc(100vh-88px)]">
+  <main class="flex-1 p-4 flex flex-col">
+    <Grid columns="{{ board?.columns ?? 5 }}" rows="{{ board?.rows ?? 4 }}" gap="14" class="flex-1 min-h-[calc(100dvh-76px)]">
       @foreach(tiles as tile)
         <DashboardTile position="{{ tile.position }}" title="{{ tile.title }}" status="{{ tile.status }}">
           @if(tile.type === 'time-weather')

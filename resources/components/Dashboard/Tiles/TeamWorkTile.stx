@@ -1,45 +1,62 @@
-{{-- TeamWorkTile: Dedicated engineering spotlight for Chris & Glenn (active focus, shipped commits/PRs, velocity). --}}
+{{-- TeamWorkTile: Precision engineering spotlight for Chris & Glenn (active focus, shipped commits/PRs, velocity). --}}
 <script server>
 const data = $props.data ?? {}
 const person = data.person ?? 'Engineer'
+const initials = person.split(/\s+/).map((p: string) => p[0] ?? '').join('').slice(0, 2).toUpperCase() || 'ST'
 const role = data.role ?? 'Core'
 const status = data.status ?? 'Active'
 const tone = data.tone ?? 'operational'
 const focus = data.focus ?? ''
 const commitsToday = data.commitsToday ?? 0
 const openPrs = data.openPrs ?? 0
-const accent = data.accent ?? '#6366f1'
+const accent = tone === 'operational' ? '#10b981' : '#e4e4e7'
 const items = Array.isArray(data.items) ? data.items.slice(0, 4) : []
 const velocity = Array.isArray(data.velocity) ? data.velocity : [4, 7, 6, 9, 11, 8, 14]
 </script>
 
 <View class="flex-1 flex flex-col justify-between gap-3">
-  <View class="flex flex-row items-center justify-between gap-2">
-    <View class="flex flex-col min-w-0">
-      <View class="flex flex-row items-center gap-2">
-        <Text class="text-base tvos:text-2xl font-bold text-white">{{ person }}</Text>
-        <Badge tone="{{ tone }}" label="{{ status }}" />
+  <View class="flex flex-col gap-2">
+    <View class="flex flex-row items-center justify-between gap-2">
+      <View class="flex flex-row items-center gap-2.5 min-w-0">
+        <View class="w-8 h-8 tvos:w-11 tvos:h-11 rounded-lg bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
+          <Text class="text-xs tvos:text-base font-semibold font-mono text-zinc-200">{{ initials }}</Text>
+        </View>
+        <View class="flex flex-col min-w-0">
+          <View class="flex flex-row items-center gap-2">
+            <Text class="text-sm tvos:text-2xl font-semibold tracking-tight text-zinc-50 truncate">{{ person }}</Text>
+            <Text class="text-[10px] tvos:text-sm font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">{{ status }}</Text>
+          </View>
+          <Text class="text-[11px] tvos:text-base text-zinc-400 truncate" numberOfLines="1">{{ role }}{{ focus ? ` - ${focus}` : '' }}</Text>
+        </View>
       </View>
-      <Text class="text-xs tvos:text-base text-slate-400 mt-0.5 truncate" numberOfLines="1">{{ role }} · {{ focus }}</Text>
     </View>
-    <View class="flex flex-col items-end">
-      <Text class="text-sm tvos:text-xl font-bold font-mono tabular-nums text-white">{{ commitsToday }} commits</Text>
-      <Text class="text-[11px] tvos:text-sm font-mono text-slate-400">{{ openPrs }} active PRs</Text>
+
+    <View class="flex flex-row items-center gap-2 text-[11px] tvos:text-sm font-mono tabular-nums">
+      <View class="dash-well rounded-lg px-2.5 py-1 flex flex-row items-baseline gap-1.5">
+        <Text class="text-xs tvos:text-lg font-semibold text-zinc-100">{{ commitsToday }}</Text>
+        <Text class="text-zinc-500">commits</Text>
+      </View>
+      <View class="dash-well rounded-lg px-2.5 py-1 flex flex-row items-baseline gap-1.5">
+        <Text class="text-xs tvos:text-lg font-semibold text-zinc-100">{{ openPrs }}</Text>
+        <Text class="text-zinc-500">open PRs</Text>
+      </View>
     </View>
   </View>
 
-  <View class="flex flex-col gap-1.5">
+  <View class="flex flex-col gap-1.5 flex-1 justify-center">
     @foreach(items as item)
-      <View class="flex flex-row items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/5">
+      <View class="dash-well flex flex-row items-center justify-between gap-2 px-2.5 py-2 rounded-xl">
         <View class="flex flex-row items-center gap-2 min-w-0 flex-1">
           <StatusDot status="{{ item.status ?? 'operational' }}" pulse="{{ item.status === 'degraded' }}" size="6" />
-          <Text class="text-[11px] tvos:text-sm font-mono text-indigo-300">{{ item.repo }}</Text>
-          <Text class="text-xs tvos:text-base text-slate-100 truncate flex-1" numberOfLines="1">{{ item.title }}</Text>
+          <Text class="text-[10px] tvos:text-sm font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300 shrink-0">{{ item.repo }}</Text>
+          <Text class="text-xs tvos:text-base text-zinc-200 truncate flex-1" numberOfLines="1">{{ item.title }}</Text>
         </View>
-        <Text class="text-[11px] tvos:text-sm font-mono text-slate-500">{{ item.ago }}</Text>
+        <Text class="text-[10px] tvos:text-sm font-mono text-zinc-500 shrink-0">{{ item.ago }}</Text>
       </View>
     @endforeach
   </View>
 
-  <Sparkline id="work-{{ person }}" :values="velocity" color="{{ accent }}" height="36" />
+  <View class="pt-1">
+    <Sparkline id="work-{{ person }}" :values="velocity" color="{{ accent }}" height="44" />
+  </View>
 </View>

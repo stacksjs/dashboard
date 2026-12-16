@@ -60,22 +60,25 @@ async function confirmTv(): Promise<void> {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ pageTitle }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/styles/dashboard.css" />
 </head>
-<body class="min-h-screen bg-[#07090F] text-slate-100">
-  <header class="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#0B0F19]">
+<body class="min-h-[100dvh] dash-canvas text-zinc-100">
+  <header class="flex items-center justify-between px-6 py-3.5 border-b border-white/[0.07] bg-[#09090B]/85 backdrop-blur-md">
     <div class="flex items-center gap-3">
-      <a href="/" class="text-sm font-semibold text-indigo-400 hover:text-indigo-300">← Wallboard</a>
-      <span class="text-slate-600">/</span>
-      <h1 class="text-sm font-semibold text-white">Settings &amp; Integrations</h1>
+      <a href="/" class="text-xs font-medium text-zinc-400 hover:text-zinc-100 transition">← Wallboard</a>
+      <span class="text-zinc-700">/</span>
+      <h1 class="text-sm font-semibold tracking-tight text-zinc-50">Settings &amp; Integrations</h1>
     </div>
     <span :if="notice()" class="text-xs font-medium text-emerald-400" :text="notice()" />
   </header>
 
-  <main class="max-w-5xl mx-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
-      <h2 class="text-base font-semibold text-white">Board Theme &amp; Auto-Rotation</h2>
-      <p class="text-xs text-slate-400">Matches Spatie Laravel Dashboard's 4 theme modes (<code class="font-mono text-indigo-300">auto</code> uses NOAA sunrise/sunset coordinates).</p>
+  <main class="max-w-5xl mx-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+    <section class="dash-tile p-5 rounded-2xl flex flex-col gap-3">
+      <h2 class="text-base font-semibold tracking-tight text-zinc-50">Board theme &amp; rotation</h2>
+      <p class="text-xs text-zinc-400">Matches Spatie Laravel Dashboard theme modes (<code class="font-mono text-zinc-200">auto</code> uses NOAA sunrise and sunset coordinates).</p>
       <label class="flex flex-col gap-1.5 text-xs text-slate-400">
         <span>Active Board</span>
         <select x-model="selectedBoard" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
@@ -97,36 +100,45 @@ async function confirmTv(): Promise<void> {
         <span>Auto-Rotate Interval (seconds, 0 = off)</span>
         <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
       </label>
-      <button type="button" @click="saveBoardTheme()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Save Board Settings</button>
+      <button type="button" @click="saveBoardTheme()" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white active:scale-[0.98] transition text-sm font-semibold text-zinc-950">Save board settings</button>
     </section>
 
-    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
-      <h2 class="text-base font-semibold text-white">Pair Apple TV (tvOS)</h2>
-      <p class="text-xs text-slate-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
+    <section class="dash-tile p-5 rounded-2xl flex flex-col gap-3">
+      <h2 class="text-base font-semibold tracking-tight text-zinc-50">Pair Apple TV (tvOS)</h2>
+      <p class="text-xs text-zinc-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
       <input x-model.trim="tvCode" placeholder="ABCD12" class="px-3 py-2.5 rounded-xl bg-black/40 border border-white/15 font-mono uppercase tracking-widest text-center text-xl text-white" />
-      <button type="button" @click="confirmTv()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white">Confirm Pairing Code</button>
+      <button type="button" @click="confirmTv()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] transition text-sm font-semibold text-zinc-950">Confirm pairing code</button>
     </section>
 
-    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-4">
-      <h2 class="text-base font-semibold text-white">Encrypted Integrations (AES-256-GCM)</h2>
-      <select x-model="provider" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
-        <option value="github">GitHub API Token</option>
-        <option value="calendar">Calendar ICS / CalDAV URL</option>
-        <option value="music">Spotify / Last.fm Token</option>
-        <option value="webhook">Inbound Webhook Bearer Token</option>
-      </select>
-      <input x-model.trim="providerLabel" placeholder="Label" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
-      <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
-      <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Encrypt &amp; Save</button>
+    <section class="dash-tile p-5 rounded-2xl flex flex-col gap-3">
+      <h2 class="text-base font-semibold tracking-tight text-zinc-50">Encrypted integrations</h2>
+      <label class="flex flex-col gap-1.5 text-xs text-zinc-400">
+        <span>Provider</span>
+        <select x-model="provider" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white">
+          <option value="github">GitHub API Token</option>
+          <option value="calendar">Calendar ICS / CalDAV URL</option>
+          <option value="music">Spotify / Last.fm Token</option>
+          <option value="webhook">Inbound Webhook Bearer Token</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs text-zinc-400">
+        <span>Label</span>
+        <input x-model.trim="providerLabel" placeholder="GitHub Token" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs text-zinc-400">
+        <span>Secret (AES-256-GCM at rest)</span>
+        <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-sm text-white" />
+      </label>
+      <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-white active:scale-[0.98] transition text-sm font-semibold text-zinc-950">Encrypt &amp; save</button>
     </section>
 
-    <section class="p-6 rounded-2xl bg-[#10141F] border border-white/10 flex flex-col gap-3">
-      <h2 class="text-base font-semibold text-white">Webhook Live Push (<code class="font-mono text-indigo-300 text-sm">curl</code>)</h2>
-      <p class="text-xs text-slate-400">Push any live KPI or deployment event to any tile — Web, macOS AppKit, and Apple TV update in &lt;50ms over SSE.</p>
-      <pre class="p-3 rounded-xl bg-black/50 border border-white/10 text-[11px] font-mono text-indigo-200 whitespace-pre-wrap break-all overflow-x-auto">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
+    <section class="dash-tile p-5 rounded-2xl flex flex-col gap-3">
+      <h2 class="text-base font-semibold tracking-tight text-zinc-50">Webhook live push (<code class="font-mono text-zinc-300 text-sm">curl</code>)</h2>
+      <p class="text-xs text-zinc-400">Push a live KPI or deployment event to any tile. Web, macOS AppKit, and Apple TV update over SSE.</p>
+      <pre class="p-3 rounded-xl bg-black/50 border border-white/10 text-[11px] font-mono text-zinc-200 whitespace-pre-wrap break-words overflow-x-auto">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
   -H 'Content-Type: application/json' \
-  -d '{"board":"studio","data":{"label":"Edge Throughput","value":"54.1k","unit":"req/m","delta":"+18%","trend":"up"}}'</pre>
-      <p class="text-xs text-slate-500">{{ definitions.length }} registered tile types · Create new ones via <code class="font-mono text-slate-300">bun run make:tile MyMetric</code></p>
+  -d '{"board":"studio","data":{"label":"Edge","value":"54.1k","delta":"+18%"}}'</pre>
+      <p class="text-xs text-zinc-500">{{ definitions.length }} tile types registered. Scaffold new ones with <code class="font-mono text-zinc-300 whitespace-nowrap">bun run make:tile MyMetric</code>.</p>
     </section>
   </main>
 </body>
