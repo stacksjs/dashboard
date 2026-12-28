@@ -124,9 +124,33 @@ const leaderboard = state<LeaderboardState>({
   members: [],
   updatedAt: '',
 })
+interface MemberDetailAccount {
+  id: number
+  provider: string
+  connectionMode: 'cloud_api' | 'local_cli'
+  label: string
+  lastSyncStatus: 'pending' | 'ok' | 'error'
+  lastSyncedAt: string | null
+  enabled: boolean
+}
+
+interface MemberDetailModel extends ModelBreakdownEntry {
+  requestCount: number
+}
+
+interface MemberDetailState {
+  window: '24h' | '7d' | '30d'
+  member: LeaderboardMember
+  accounts: MemberDetailAccount[]
+  dailyTrend: DailyTrendPoint[]
+  modelBreakdown: MemberDetailModel[]
+}
+
 const syncing = state(false)
 const streamState = state('Live SSE')
 const notice = state('')
+const selectedDetail = state<MemberDetailState | null>(null)
+const loadingDetail = state(false)
 
 const activeMemberCount = derived(() => leaderboard().members.filter(m => m.active).length)
 
@@ -171,6 +195,24 @@ async function syncAllNow(): Promise<void> {
   finally {
     syncing.set(false)
   }
+}
+
+async function openMemberDetail(memberId: number): Promise<void> {
+  loadingDetail.set(true)
+  try {
+    const res = await dashboardApiFetch(`/api/ai-leaderboard/members/${memberId}?window=${activeWindow()}`)
+    if (res.ok) {
+      selectedDetail.set(await res.json() as MemberDetailState)
+    }
+  }
+  catch {}
+  finally {
+    loadingDetail.set(false)
+  }
+}
+
+function closeMemberDetail(): void {
+  selectedDetail.set(null)
 }
 
 onMount(() => {
@@ -222,6 +264,8 @@ onMount(() => {
         <button type="button" @click="syncAllNow()" :disabled="syncing()" class="px-3 py-1 font-medium text-white text-xs bg-[#0A84FF]/85 hover:bg-[#0A84FF] rounded-full transition">
           <span :text="syncing() ? 'Syncing...' : 'Sync Cloud APIs'"></span>
         </button>
+        <a :href="`/api/ai-leaderboard/export?format=csv&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">Export CSV</a>
+        <a :href="`/api/ai-leaderboard/export?format=json&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">JSON</a>
         <a href="/settings" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">Connect Accounts</a>
       </div>
     </header>
@@ -391,12 +435,92 @@ onMount(() => {
                     </span>
                   </template>
                 </div>
-                <span class="font-mono text-white/45"><span :text="`${member.pct}%`"></span> of leader</span>
+                <div class="flex gap-3 items-center">
+                  <span class="font-mono text-white/45"><span :text="`${member.pct}%`"></span> of leader</span>
+                  <button type="button" @click="openMemberDetail(member.id)" class="px-2.5 py-1 font-medium text-[#64D2FF] text-[11px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full transition">Details →</button>
+                </div>
               </div>
             </div>
           </article>
         </template>
       </section>
+    </div>
+
+    {{-- Engineer Drill-Down Modal --}}
+    <div :if="selectedDetail()" class="flex fixed inset-0 z-40 items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+      <div class="flex overflow-y-auto flex-col gap-5 p-6 max-h-[88dvh] max-w-2xl w-full bg-[#10141F]/95 border border-white/20 rounded-3xl shadow-2xl">
+        <div class="flex gap-3 items-center justify-between">
+          <div class="flex gap-3 items-center min-w-0">
+            <img :if="selectedDetail()?.member?.avatar" :src="selectedDetail()?.member?.avatar || ''" :alt="selectedDetail()?.member?.name || ''" class="object-cover shrink-0 h-11 w-11 border border-white/25 rounded-full" />
+            <div class="flex flex-col min-w-0">
+              <div class="flex flex-wrap gap-2 items-center">
+                <span class="font-semibold text-lg text-white truncate" :text="selectedDetail()?.member?.name || ''"></span>
+                <span class="font-mono text-[#FFD60A] text-xs" :text="`#${selectedDetail()?.member?.rank ?? 1}`"></span>
+                <span :if="(selectedDetail()?.member?.streakDays ?? 0) > 0" class="px-2 py-0.5 font-mono text-[#FF9F0A] text-[10px] bg-[#FF9F0A]/15 border border-[#FF9F0A]/35 rounded-full" :text="`${selectedDetail()?.member?.streakDays}d streak`"></span>
+              </div>
+              <span class="text-white/60 text-xs" :text="`${selectedDetail()?.member?.role || ''} · Window: ${selectedDetail()?.window || activeWindow()}`"></span>
+            </div>
+          </div>
+          <button type="button" @click="closeMemberDetail()" class="px-3 py-1 font-medium text-white/80 text-xs bg-white/10 hover:bg-white/20 rounded-full">Close</button>
+        </div>
+
+        <div class="grid gap-3 grid-cols-3">
+          <div class="flex flex-col gap-0.5 p-3 rounded-2xl dash-well">
+            <span class="text-[10px] text-white/50 uppercase">24h</span>
+            <span class="font-mono font-semibold text-base text-white" :text="selectedDetail()?.member?.tokens24h || '0'"></span>
+            <span class="font-mono text-[11px] text-white/60" :text="selectedDetail()?.member?.cost24h || '$0.00'"></span>
+          </div>
+          <div class="flex flex-col gap-0.5 p-3 rounded-2xl dash-well">
+            <span class="text-[10px] text-white/50 uppercase">7d</span>
+            <span class="font-mono font-semibold text-base text-white" :text="selectedDetail()?.member?.tokens7d || '0'"></span>
+            <span class="font-mono text-[11px] text-white/60" :text="selectedDetail()?.member?.cost7d || '$0.00'"></span>
+          </div>
+          <div class="flex flex-col gap-0.5 p-3 rounded-2xl dash-well">
+            <span class="text-[10px] text-white/50 uppercase">30d</span>
+            <span class="font-mono font-semibold text-base text-white" :text="selectedDetail()?.member?.tokens30d || '0'"></span>
+            <span class="font-mono text-[11px] text-white/60" :text="selectedDetail()?.member?.cost30d || '$0.00'"></span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Personal 14-Day Activity</span>
+          <div class="flex gap-1.5 items-end pb-2 pt-2 px-3 h-28 rounded-2xl dash-well">
+            <template :for="day in (selectedDetail()?.dailyTrend || [])">
+              <div class="flex flex-1 flex-col gap-1 items-center justify-end h-full min-w-0">
+                <div class="flex overflow-hidden items-end h-16 w-full bg-white/5 rounded-md">
+                  <div :style="`height: ${day.pct}%;`" class="w-full bg-gradient-to-t from-[#30D158] to-[#64D2FF] rounded-t-sm"></div>
+                </div>
+                <span class="font-mono text-[8px] text-white/50 truncate" :text="day.label"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Model Breakdown</span>
+          <div :if="(selectedDetail()?.modelBreakdown || []).length === 0" class="p-3 text-center text-white/50 text-xs rounded-2xl dash-well">No synced model snapshots in this window.</div>
+          <template :for="m in (selectedDetail()?.modelBreakdown || [])">
+            <div class="flex gap-3 items-center justify-between px-3.5 py-2 rounded-2xl dash-well">
+              <div class="flex gap-2 items-center min-w-0">
+                <span :style="`background-color: ${m.color};`" class="inline-block shrink-0 h-2 w-2 rounded-full"></span>
+                <span class="font-mono text-white text-xs truncate" :text="m.model"></span>
+                <span class="shrink-0 px-1.5 py-0.5 text-[10px] text-white/65 bg-white/10 rounded-full" :text="m.providerName"></span>
+              </div>
+              <span class="shrink-0 font-mono text-white/80 text-xs" :text="`${m.tokens} · ${m.cost} · ${m.share}%`"></span>
+            </div>
+          </template>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Connected Accounts</span>
+          <div :if="(selectedDetail()?.accounts || []).length === 0" class="p-3 text-center text-white/50 text-xs rounded-2xl dash-well">No AI accounts connected yet.</div>
+          <div class="flex flex-wrap gap-2">
+            <template :for="a in (selectedDetail()?.accounts || [])">
+              <span class="px-3 py-1 font-mono text-white/85 text-xs rounded-full dash-well" :text="`${a.label} (${a.provider} · ${a.lastSyncStatus})`"></span>
+            </template>
+          </div>
+        </div>
+      </div>
     </div>
   </main>
 </body>
