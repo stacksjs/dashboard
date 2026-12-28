@@ -14,10 +14,10 @@ const sources = Array.isArray(data.sources) ? data.sources.slice(0, 3) : [
 ]
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-2">
-  <View class="flex flex-row items-center justify-between gap-2">
-    <View class="flex flex-row items-center gap-2.5">
-      <View class="w-8 h-8 tvos:w-10 tvos:h-10 rounded-xl bg-[#0A84FF]/20 border border-[#0A84FF]/35 flex items-center justify-center shrink-0">
+<View class="flex flex-1 flex-col gap-2 justify-between">
+  <View class="flex flex-row gap-2 items-center justify-between">
+    <View class="flex flex-row gap-2.5 items-center">
+      <View class="flex items-center justify-center shrink-0 h-8 w-8 tvos:h-10 tvos:w-10 bg-[#0A84FF]/20 border border-[#0A84FF]/35 rounded-xl">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
           <rect x="3" y="13" width="4" height="8" rx="1.5" fill="#64D2FF" />
           <rect x="10" y="8" width="4" height="13" rx="1.5" fill="#0A84FF" />
@@ -25,11 +25,11 @@ const sources = Array.isArray(data.sources) ? data.sources.slice(0, 3) : [
         </svg>
       </View>
       <View class="flex flex-col">
-        <View class="flex flex-row items-baseline gap-2">
-          <Text class="text-2xl tvos:text-4xl font-semibold tabular-nums tracking-[-0.03em] text-white">{{ views24h }}</Text>
-          <Text class="text-[10px] tvos:text-sm font-medium tabular-nums px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30">{{ delta }}</Text>
+        <View class="flex flex-row gap-2 items-baseline">
+          <Text class="font-semibold tabular-nums text-2xl text-white tracking-[-0.03em] tvos:text-4xl">{{ views24h }}</Text>
+          <Text class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] tvos:text-sm bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">{{ delta }}</Text>
         </View>
-        <Text class="text-[10px] tvos:text-sm text-white/60">{{ activeVisitors }} live · {{ avgSession }} avg · {{ bounceRate }} bounce</Text>
+        <Text class="text-[10px] text-white/60 tvos:text-sm">{{ activeVisitors }} live · {{ avgSession }} avg · {{ bounceRate }} bounce</Text>
       </View>
     </View>
     <View class="w-28 tvos:w-40">
@@ -37,12 +37,12 @@ const sources = Array.isArray(data.sources) ? data.sources.slice(0, 3) : [
     </View>
   </View>
 
-  <View class="grid grid-cols-3 gap-1.5">
+  <View class="grid gap-1.5 grid-cols-3">
     @foreach(sources as src)
-      <View class="dash-well rounded-2xl px-2.5 py-1.5 flex flex-col gap-1 min-w-0">
-        <View class="flex flex-row items-center justify-between gap-1">
-          <Text class="text-[10px] tvos:text-sm font-mono text-white/65 truncate">{{ src.name }}</Text>
-          <Text class="text-[10px] tvos:text-sm font-semibold tabular-nums text-white shrink-0">{{ src.visitors }}</Text>
+      <View class="flex flex-col gap-1 px-2.5 py-1.5 min-w-0 rounded-2xl dash-well">
+        <View class="flex flex-row gap-1 items-center justify-between">
+          <Text class="font-mono text-[10px] text-white/65 truncate tvos:text-sm">{{ src.name }}</Text>
+          <Text class="shrink-0 font-semibold tabular-nums text-[10px] text-white tvos:text-sm">{{ src.visitors }}</Text>
         </View>
         <ProgressBar value="{{ src.pct }}" max="100" color="{{ src.color }}" height="3" />
       </View>
