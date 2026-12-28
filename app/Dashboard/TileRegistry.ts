@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import os from 'node:os'
-import { getBoardBySlug, putTileData, recordTileSnapshot, type TileRecord } from './Database'
+import { syncAllCloudAiAccounts } from './AiSyncService'
+import { buildAiLeaderboard, getBoardBySlug, putTileData, recordTileSnapshot, type TileRecord } from './Database'
 import { safeFetchText } from './SafeFetch'
 
 export interface TileDefinition<TData extends Record<string, unknown> = Record<string, unknown>> {
@@ -20,7 +21,13 @@ export function defineTile<TData extends Record<string, unknown>>(def: TileDefin
 }
 
 export function listTileDefinitions(): Array<Omit<TileDefinition, 'fetch'>> {
-  return [...registry.values()].map(({ fetch: _f, ...meta }) => meta)
+  return [...registry.values()].map(def => ({
+    type: def.type,
+    name: def.name,
+    category: def.category,
+    defaultSpan: def.defaultSpan,
+    defaultRefreshSeconds: def.defaultRefreshSeconds,
+  }))
 }
 
 export async function refreshTileByKey(db: Database, boardSlug: string, tileKey: string): Promise<TileRecord | null> {
@@ -525,8 +532,26 @@ defineTile({
   },
 })
 
+defineTile({
+  type: 'ai-token-usage',
+  name: 'Team AI Leaderboard',
+  category: 'analytics',
+  defaultSpan: { cols: 2, rows: 1 },
+  defaultRefreshSeconds: 60,
+  async fetch(_tile, db) {
+    try {
+      await syncAllCloudAiAccounts(db, { minIntervalMs: 55_000 })
+    }
+    catch {}
+    const leaderboard = buildAiLeaderboard(db, { window: '24h' })
+    return {
+      data: leaderboard,
+      snapshot: { metricKey: 'ai_tokens_24h', value: leaderboard.totalTokensRaw },
+    }
+  },
+})
+
 for (const passthrough of [
-  { type: 'ai-token-usage', name: 'AI Token Usage', category: 'analytics' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 60 },
   { type: 'github-activity', name: 'GitHub Activity', category: 'engineering' as const, defaultSpan: { cols: 3, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'calendar', name: 'Team Calendar', category: 'team' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 300 },
   { type: 'team-presence', name: 'Team Presence', category: 'team' as const, defaultSpan: { cols: 1, rows: 2 }, defaultRefreshSeconds: 120 },

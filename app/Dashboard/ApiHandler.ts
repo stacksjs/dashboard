@@ -1,17 +1,53 @@
 import type { Database } from 'bun:sqlite'
 import {
+  InputValidationError,
+  parseArrayInput,
+  parseBooleanInput,
+  parseEnumInput,
+  parseNumberInput,
+  parseObjectInput,
+  parsePositiveId,
+  parseTextInput,
+  readJsonObject,
+} from '@stacksjs/validation/input'
+import {
+  type AiConnectionMode,
+  buildLocalSyncCommand,
+  listAiProviders,
+  normalizeAiProvider,
+  resolveProviderBaseUrl,
+} from './AiProviders'
+import { syncAllCloudAiAccounts, syncSingleAiAccount, testAiAccount } from './AiSyncService'
+import {
+  type AiAccountRecord,
+  type AiUsageSnapshotInput,
+  buildAiLeaderboard,
   confirmDevicePairing,
+  createAiAccount,
+  createTeamMember,
+  deleteAiAccount,
+  deleteTeamMember,
+  getAiAccountById,
   getBoardBySlug,
+  listAiAccounts,
   listBoards,
+  listTeamMembers,
   openDashboardDb,
   pollDevicePairing,
   putTileData,
+  recordAiUsageSnapshots,
   recordTileSnapshot,
+  rotateAiAccountIngestToken,
   saveIntegration,
   seedDashboardDatabase,
   startDevicePairing,
+  syncAiLeaderboardTile,
+  updateAiAccount,
+  updateTeamMember,
   updateTilePosition,
+  verifyAiAccountIngestToken,
 } from './Database'
+import { assertSafeUrl } from './SafeFetch'
 import { resolveBoardTheme } from './SolarTheme'
 import { tileBus } from './TileBus'
 import { listTileDefinitions, refreshBoardTiles, refreshTileByKey } from './TileRegistry'
@@ -26,6 +62,141 @@ function json(data: unknown, status = 200): Response {
   })
 }
 
+function validateAvatarUrl(raw: string | null): string {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (trimmed.startsWith('/assets/')) return trimmed
+  const parsed = assertSafeUrl(trimmed, false)
+  if (parsed.protocol !== 'https:')
+    throw new InputValidationError('avatarUrl must be a relative /assets/ path or an https:// URL')
+  return parsed.toString()
+}
+
+function validateAccentColor(raw: string | null): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (!/^#[0-9a-f]{6}$/i.test(trimmed))
+    throw new InputValidationError('accentColor must be a #RRGGBB hex color')
+  return trimmed
+}
+
+function validateAiAccountConfig(provider: string, rawConfig: unknown): Record<string, unknown> {
+  if (rawConfig === undefined || rawConfig === null) return {}
+  const cfg = parseObjectInput(rawConfig, 'config')
+  const clean: Record<string, unknown> = {}
+
+  if (cfg.baseUrl !== undefined && cfg.baseUrl !== '') {
+    const baseUrl = parseTextInput(cfg.baseUrl, 'config.baseUrl', false, 240)
+    if (baseUrl) clean.baseUrl = resolveProviderBaseUrl({ baseUrl }, baseUrl)
+  }
+  if (cfg.usageEndpointUrl !== undefined && cfg.usageEndpointUrl !== '') {
+    const endpoint = parseTextInput(cfg.usageEndpointUrl, 'config.usageEndpointUrl', false, 400)
+    if (endpoint) {
+      const parsed = assertSafeUrl(endpoint, false)
+      if (parsed.protocol !== 'https:')
+        throw new InputValidationError('config.usageEndpointUrl must use https://')
+      clean.usageEndpointUrl = parsed.toString()
+    }
+  }
+  for (const key of ['workspaceId', 'apiKeyId', 'projectId', 'userId'] as const) {
+    if (cfg[key] !== undefined && cfg[key] !== '') {
+      const val = parseTextInput(cfg[key], `config.${key}`, false, 160)
+      if (val) clean[key] = val
+    }
+  }
+  if (cfg.useBearer !== undefined)
+    clean.useBearer = parseBooleanInput(cfg.useBearer, 'config.useBearer') ?? false
+  if (cfg.localAgentCollect !== undefined)
+    clean.localAgentCollect = parseBooleanInput(cfg.localAgentCollect, 'config.localAgentCollect') ?? false
+
+  // Ensure provider string stays valid when custom config is validated
+  if (!normalizeAiProvider(provider))
+    throw new InputValidationError(`Unsupported AI provider "${provider}"`)
+
+  return clean
+}
+
+function extractBearerToken(req: Request): string {
+  const auth = req.headers.get('authorization') || ''
+  if (/^bearer\s+/i.test(auth)) return auth.replace(/^bearer\s+/i, '').trim()
+  return (req.headers.get('x-ingest-token') || '').trim()
+}
+
+function parseUsageSnapshot(raw: unknown, fieldPrefix: string): AiUsageSnapshotInput {
+  const obj = parseObjectInput(raw, fieldPrefix)
+
+  // Strictly forbid prompt or message content fields to enforce privacy-first telemetry
+  for (const forbidden of ['prompt', 'prompts', 'messages', 'content', 'completion', 'transcript']) {
+    if (forbidden in obj) {
+      throw new InputValidationError(
+        `Field "${fieldPrefix}.${forbidden}" is rejected: only aggregate token and session counts may be submitted.`,
+      )
+    }
+  }
+
+  const nowIso = new Date().toISOString()
+  const bucketStartRaw = parseTextInput(obj.bucketStart, `${fieldPrefix}.bucketStart`, false, 64) ?? nowIso
+  if (!Number.isFinite(Date.parse(bucketStartRaw)))
+    throw new InputValidationError(`${fieldPrefix}.bucketStart must be a valid ISO-8601 timestamp`)
+
+  let bucketEnd: string | undefined
+  if (obj.bucketEnd !== undefined && obj.bucketEnd !== null && obj.bucketEnd !== '') {
+    const rawEnd = parseTextInput(obj.bucketEnd, `${fieldPrefix}.bucketEnd`, false, 64)
+    if (rawEnd && !Number.isFinite(Date.parse(rawEnd)))
+      throw new InputValidationError(`${fieldPrefix}.bucketEnd must be a valid ISO-8601 timestamp`)
+    bucketEnd = rawEnd ?? undefined
+  }
+
+  const windowKind = obj.windowKind !== undefined
+    ? parseEnumInput(obj.windowKind, `${fieldPrefix}.windowKind`, ['hourly', 'daily', 'session'] as const)
+    : 'hourly'
+  const source = obj.source !== undefined
+    ? parseEnumInput(obj.source, `${fieldPrefix}.source`, ['cloud_api', 'local_cli'] as const)
+    : 'local_cli'
+  const model = parseTextInput(obj.model, `${fieldPrefix}.model`, false, 120) ?? ''
+  const inputTokens = parseNumberInput(obj.inputTokens ?? 0, `${fieldPrefix}.inputTokens`, 0, 10_000_000_000, true) ?? 0
+  const outputTokens = parseNumberInput(obj.outputTokens ?? 0, `${fieldPrefix}.outputTokens`, 0, 10_000_000_000, true) ?? 0
+  const cachedTokens = parseNumberInput(obj.cachedTokens ?? 0, `${fieldPrefix}.cachedTokens`, 0, 10_000_000_000, true) ?? 0
+  const totalTokens = obj.totalTokens !== undefined
+    ? (parseNumberInput(obj.totalTokens, `${fieldPrefix}.totalTokens`, 0, 20_000_000_000, true) ?? 0)
+    : (inputTokens + outputTokens + cachedTokens)
+  const estimatedCostUsd = obj.estimatedCostUsd !== undefined
+    ? (parseNumberInput(obj.estimatedCostUsd, `${fieldPrefix}.estimatedCostUsd`, 0, 1_000_000, false) ?? undefined)
+    : undefined
+  const requestCount = parseNumberInput(obj.requestCount ?? 1, `${fieldPrefix}.requestCount`, 0, 10_000_000, true) ?? 1
+  const sessionCount = parseNumberInput(obj.sessionCount ?? 1, `${fieldPrefix}.sessionCount`, 0, 1_000_000, true) ?? 1
+
+  if (totalTokens <= 0 && inputTokens <= 0 && outputTokens <= 0 && cachedTokens <= 0)
+    throw new InputValidationError(`${fieldPrefix} must include a positive token count`)
+
+  return {
+    bucketStart: bucketStartRaw,
+    bucketEnd,
+    windowKind,
+    source,
+    model,
+    inputTokens: Math.round(inputTokens),
+    outputTokens: Math.round(outputTokens),
+    cachedTokens: Math.round(cachedTokens),
+    totalTokens: Math.round(totalTokens),
+    estimatedCostUsd,
+    requestCount: Math.round(requestCount),
+    sessionCount: Math.round(sessionCount),
+  }
+}
+
+function withSyncCommandTemplate(account: AiAccountRecord, origin: string): AiAccountRecord & { syncCommandTemplate: string } {
+  return {
+    ...account,
+    syncCommandTemplate: buildLocalSyncCommand({
+      serverUrl: origin,
+      accountId: account.id,
+      provider: account.provider,
+    }),
+  }
+}
+
 /**
  * Shared Dashboard API & SSE router used by both the Stacks Web/API server
  * (`routes/api.ts`) and the embedded macOS Desktop Agent (`app/Desktop/Agent.ts`).
@@ -38,149 +209,426 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
   const path = url.pathname.replace(/\/+$/, '') || '/'
   const method = req.method.toUpperCase()
 
-  if (method === 'GET' && path === '/api/health') {
-    return json({ ok: true, app: 'Stacks Dashboard', version: '0.1.0', timestamp: new Date().toISOString() })
-  }
+  try {
+    if (method === 'GET' && path === '/api/health') {
+      return json({ ok: true, app: 'Stacks Dashboard', version: '1.0.0', timestamp: new Date().toISOString() })
+    }
 
-  if (method === 'GET' && path === '/api/tile-definitions') {
-    return json({ definitions: listTileDefinitions() })
-  }
+    if (method === 'GET' && path === '/api/tile-definitions') {
+      return json({ definitions: listTileDefinitions() })
+    }
 
-  if (method === 'GET' && path === '/api/boards') {
-    const boards = listBoards(db).map((b) => {
-      const theme = resolveBoardTheme(b.theme, b.autoThemeLat, b.autoThemeLng)
-      return { ...b, resolvedTheme: theme.resolvedTheme, solar: theme.solar }
-    })
-    return json({ boards })
-  }
+    // ========================================================================
+    // Team Members CRUD
+    // ========================================================================
+    if (method === 'GET' && path === '/api/team-members') {
+      const members = listTeamMembers(db)
+      const accounts = listAiAccounts(db)
+      const byMember = new Map<number, AiAccountRecord[]>()
+      for (const a of accounts) {
+        const list = byMember.get(a.memberId) ?? []
+        list.push(a)
+        byMember.set(a.memberId, list)
+      }
+      return json({
+        members: members.map(m => ({
+          ...m,
+          accounts: (byMember.get(m.id) ?? []).map(a => withSyncCommandTemplate(a, url.origin)),
+        })),
+      })
+    }
 
-  const streamMatch = /^\/api\/boards\/([a-z0-9-]+)\/stream$/i.exec(path)
-  if (method === 'GET' && streamMatch) {
-    const slug = streamMatch[1]!
-    const encoder = new TextEncoder()
-    let unsubscribe: (() => void) | null = null
-    let heartbeat: ReturnType<typeof setInterval> | null = null
+    if (method === 'POST' && path === '/api/team-members') {
+      const body = await readJsonObject(req)
+      const name = parseTextInput(body.name, 'name', true, 80)!
+      const slug = parseTextInput(body.slug, 'slug', false, 64) ?? undefined
+      const githubHandle = parseTextInput(body.githubHandle, 'githubHandle', false, 64) ?? ''
+      const avatarUrl = validateAvatarUrl(parseTextInput(body.avatarUrl, 'avatarUrl', false, 300))
+      const role = parseTextInput(body.role, 'role', false, 80) ?? 'Engineer'
+      const accentColor = validateAccentColor(parseTextInput(body.accentColor, 'accentColor', false, 16))
+      const member = createTeamMember(db, { name, slug, githubHandle, avatarUrl, role, accentColor })
+      syncAiLeaderboardTile(db)
+      return json({ ok: true, member }, 201)
+    }
 
-    const stream = new ReadableStream({
-      start(controller) {
-        const send = (event: string, data: unknown, id?: number) => {
-          const lines = [
-            id !== undefined ? `id: ${id}` : '',
-            `event: ${event}`,
-            `data: ${JSON.stringify(data)}`,
-            '',
-            '',
-          ].filter(Boolean).join('\n')
-          controller.enqueue(encoder.encode(lines))
-        }
-
-        const board = getBoardBySlug(db, slug)
-        if (board) send('board.snapshot', board)
-
-        unsubscribe = tileBus.subscribe(slug, (ev) => {
-          send(ev.type, ev.payload, ev.revision)
-        })
-        heartbeat = setInterval(() => {
-          try { controller.enqueue(encoder.encode(': heartbeat\n\n')) }
-          catch {}
-        }, 15_000)
-      },
-      cancel() {
-        unsubscribe?.()
-        if (heartbeat) clearInterval(heartbeat)
-      },
-    })
-
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'private, no-store',
-        'Connection': 'keep-alive',
-      },
-    })
-  }
-
-  const refreshBoardMatch = /^\/api\/boards\/([a-z0-9-]+)\/refresh$/i.exec(path)
-  if (method === 'POST' && refreshBoardMatch) {
-    const tiles = await refreshBoardTiles(db, refreshBoardMatch[1]!)
-    return json({ ok: true, refreshed: tiles.length, tiles })
-  }
-
-  const boardMatch = /^\/api\/boards\/([a-z0-9-]+)$/i.exec(path)
-  if (method === 'GET' && boardMatch) {
-    const board = getBoardBySlug(db, boardMatch[1]!)
-    if (!board) return json({ error: 'Board not found' }, 404)
-    const theme = resolveBoardTheme(board.theme, board.autoThemeLat, board.autoThemeLng)
-    return json({ ...board, resolvedTheme: theme.resolvedTheme, solar: theme.solar })
-  }
-
-  if (method === 'PATCH' && boardMatch) {
-    const slug = boardMatch[1]!
-    const body = await req.json() as Partial<{ theme: string; rotationSeconds: number; autoThemeLat: number; autoThemeLng: number }>
-    if (body.theme && ['light', 'dark', 'device', 'auto'].includes(body.theme)) {
-      db.query('UPDATE boards SET theme = ?, updated_at = datetime(\'now\') WHERE slug = ?').run(body.theme, slug)
-      const board = getBoardBySlug(db, slug)
-      if (board) {
-        const theme = resolveBoardTheme(board.theme, board.autoThemeLat, board.autoThemeLng)
-        tileBus.publish({ type: 'theme.changed', boardSlug: slug, revision: Date.now(), payload: theme, timestamp: new Date().toISOString() })
+    const memberMatch = /^\/api\/team-members\/(\d+)$/i.exec(path)
+    if (memberMatch) {
+      const memberId = parsePositiveId(memberMatch[1])
+      if (method === 'PATCH') {
+        const body = await readJsonObject(req)
+        const patch: Parameters<typeof updateTeamMember>[2] = {}
+        if (body.name !== undefined) patch.name = parseTextInput(body.name, 'name', true, 80)!
+        if (body.githubHandle !== undefined) patch.githubHandle = parseTextInput(body.githubHandle, 'githubHandle', false, 64) ?? ''
+        if (body.avatarUrl !== undefined) patch.avatarUrl = validateAvatarUrl(parseTextInput(body.avatarUrl, 'avatarUrl', false, 300))
+        if (body.role !== undefined) patch.role = parseTextInput(body.role, 'role', false, 80) ?? 'Engineer'
+        if (body.accentColor !== undefined) patch.accentColor = validateAccentColor(parseTextInput(body.accentColor, 'accentColor', false, 16))
+        if (body.isActive !== undefined) patch.isActive = parseBooleanInput(body.isActive, 'isActive')
+        const updated = updateTeamMember(db, memberId, patch)
+        if (!updated) return json({ error: 'Team member not found' }, 404)
+        syncAiLeaderboardTile(db)
+        return json({ ok: true, member: updated })
+      }
+      if (method === 'DELETE') {
+        const deleted = deleteTeamMember(db, memberId)
+        if (!deleted) return json({ error: 'Team member not found' }, 404)
+        syncAiLeaderboardTile(db)
+        return json({ ok: true })
       }
     }
-    if (typeof body.rotationSeconds === 'number')
-      db.query('UPDATE boards SET rotation_seconds = ?, updated_at = datetime(\'now\') WHERE slug = ?').run(Math.max(0, body.rotationSeconds), slug)
-    const updated = getBoardBySlug(db, slug)
-    return updated ? json(updated) : json({ error: 'Board not found' }, 404)
-  }
 
-  const tilePosMatch = /^\/api\/tiles\/(\d+)\/position$/i.exec(path)
-  if (method === 'PATCH' && tilePosMatch) {
-    const body = await req.json() as { position: string }
-    const result = updateTilePosition(db, Number(tilePosMatch[1]), body.position)
-    if (result.collisions) return json({ error: 'Tile position collides with an existing tile', collisions: result.collisions }, 409)
-    return json({ ok: true, tile: result.tile })
-  }
+    // ========================================================================
+    // AI Providers, Accounts & Authenticated Local CLI Usage Ingest
+    // ========================================================================
+    if (method === 'GET' && path === '/api/ai-providers') {
+      return json({ providers: listAiProviders() })
+    }
 
-  const tileRefreshMatch = /^\/api\/boards\/([a-z0-9-]+)\/tiles\/([a-z0-9-]+)\/refresh$/i.exec(path)
-  if (method === 'POST' && tileRefreshMatch) {
-    const tile = await refreshTileByKey(db, tileRefreshMatch[1]!, tileRefreshMatch[2]!)
-    return tile ? json({ ok: true, tile }) : json({ error: 'Tile not found' }, 404)
-  }
+    if (method === 'GET' && path === '/api/ai-accounts') {
+      const memberIdRaw = url.searchParams.get('memberId')
+      const memberId = memberIdRaw ? parsePositiveId(memberIdRaw) : undefined
+      const accounts = listAiAccounts(db, memberId).map(a => withSyncCommandTemplate(a, url.origin))
+      return json({ accounts })
+    }
 
-  // Webhook Ingest: POST /api/tiles/:key/push
-  const webhookMatch = /^\/api\/tiles\/([a-z0-9-]+)\/push$/i.exec(path)
-  if (method === 'POST' && webhookMatch) {
-    const tileKey = webhookMatch[1]!
-    const body = await req.json() as { board?: string; data: Record<string, unknown>; metric?: { key: string; value: number } }
-    const boardSlug = body.board || 'studio'
-    const tile = putTileData(db, boardSlug, tileKey, body.data ?? {}, 'ok', null)
-    if (!tile) return json({ error: `Tile "${tileKey}" not found on board "${boardSlug}"` }, 404)
-    if (body.metric) recordTileSnapshot(db, tile.id, body.metric.key, body.metric.value)
-    return json({ ok: true, tile })
-  }
+    if (method === 'POST' && path === '/api/ai-accounts') {
+      const body = await readJsonObject(req)
+      const memberId = parsePositiveId(body.memberId)
+      const rawProvider = parseTextInput(body.provider, 'provider', true, 48)!
+      const provider = normalizeAiProvider(rawProvider)
+      if (!provider) {
+        throw new InputValidationError(
+          `Unsupported AI provider "${rawProvider}". Supported: claude, codex, gemini.`,
+        )
+      }
+      const connectionMode: AiConnectionMode = body.connectionMode !== undefined
+        ? parseEnumInput(body.connectionMode, 'connectionMode', ['cloud_api', 'local_cli'] as const)
+        : 'cloud_api'
+      const label = parseTextInput(body.label, 'label', false, 100) ?? undefined
+      const externalAccountId = parseTextInput(body.externalAccountId, 'externalAccountId', false, 160) ?? ''
+      const secret = parseTextInput(body.secret, 'secret', false, 512) ?? undefined
+      const enabled = body.enabled !== undefined ? parseBooleanInput(body.enabled, 'enabled') : true
+      const config = validateAiAccountConfig(provider, body.config)
 
-  if (method === 'POST' && path === '/api/integrations') {
-    const body = await req.json() as { provider: string; label: string; config?: Record<string, unknown>; secret?: string }
-    const saved = saveIntegration(db, body.provider, body.label, body.config ?? {}, body.secret)
-    return json({ ok: true, integration: saved })
-  }
+      if (connectionMode === 'cloud_api' && !secret) {
+        throw new InputValidationError('An API key or OAuth token is required for Cloud API connections.')
+      }
 
-  // Apple TV Zero-Typing 6-Digit Pairing
-  if (method === 'POST' && path === '/api/tv/pair/start') {
-    const body = await req.json().catch(() => ({})) as { deviceName?: string; platform?: 'tvos' | 'macos' }
-    return json(startDevicePairing(db, body.deviceName ?? 'Apple TV', body.platform ?? 'tvos'))
-  }
+      const { account, ingestToken } = createAiAccount(db, {
+        memberId,
+        provider,
+        connectionMode,
+        label,
+        externalAccountId,
+        config,
+        secret,
+        enabled,
+      })
 
-  const pairStatusMatch = /^\/api\/tv\/pair\/([A-Za-z0-9-]+)\/status$/i.exec(path)
-  if (method === 'GET' && pairStatusMatch) {
-    return json(pollDevicePairing(db, pairStatusMatch[1]!))
-  }
+      syncAiLeaderboardTile(db)
+      return json({
+        ok: true,
+        account: withSyncCommandTemplate(account, url.origin),
+        ingestToken,
+        syncCommand: buildLocalSyncCommand({
+          serverUrl: url.origin,
+          accountId: account.id,
+          provider: account.provider,
+          ingestToken,
+        }),
+      }, 201)
+    }
 
-  const pairConfirmMatch = /^\/api\/tv\/pair\/([A-Za-z0-9-]+)\/confirm$/i.exec(path)
-  if (method === 'POST' && pairConfirmMatch) {
-    const body = await req.json().catch(() => ({})) as { boardSlug?: string }
-    const res = confirmDevicePairing(db, pairConfirmMatch[1]!, body.boardSlug ?? 'studio')
-    return json(res, res.ok ? 200 : 400)
-  }
+    const aiAccountUsageMatch = /^\/api\/ai-accounts\/(\d+)\/usage$/i.exec(path)
+    if (method === 'POST' && aiAccountUsageMatch) {
+      const accountId = parsePositiveId(aiAccountUsageMatch[1])
+      const account = getAiAccountById(db, accountId)
+      if (!account) return json({ error: 'AI account not found' }, 404)
 
-  return json({ error: 'Not found' }, 404)
+      const token = extractBearerToken(req)
+      if (!token || !verifyAiAccountIngestToken(db, accountId, token)) {
+        return json({ error: 'Unauthorized: valid AI account ingest bearer token required' }, 401)
+      }
+
+      const body = await readJsonObject(req)
+      let snapshots: AiUsageSnapshotInput[]
+      if (body.snapshots !== undefined) {
+        const list = parseArrayInput(body.snapshots, 'snapshots', 1, 100)
+        snapshots = list.map((item, idx) => parseUsageSnapshot(item, `snapshots[${idx}]`))
+      }
+      else {
+        snapshots = [parseUsageSnapshot(body, 'usage')]
+      }
+
+      const { inserted, account: updatedAccount } = recordAiUsageSnapshots(db, accountId, snapshots)
+      const { leaderboard } = syncAiLeaderboardTile(db)
+      return json({
+        ok: true,
+        inserted,
+        account: withSyncCommandTemplate(updatedAccount, url.origin),
+        leaderboard,
+      })
+    }
+
+    const aiAccountTestMatch = /^\/api\/ai-accounts\/(\d+)\/test$/i.exec(path)
+    if (method === 'POST' && aiAccountTestMatch) {
+      const accountId = parsePositiveId(aiAccountTestMatch[1])
+      const result = await testAiAccount(db, accountId)
+      if (!result.account) return json({ error: result.message }, 404)
+      return json({
+        ok: result.ok,
+        status: result.status,
+        message: result.message,
+        latencyMs: result.latencyMs,
+        account: withSyncCommandTemplate(result.account, url.origin),
+      }, result.ok ? 200 : 400)
+    }
+
+    const aiAccountSyncMatch = /^\/api\/ai-accounts\/(\d+)\/sync$/i.exec(path)
+    if (method === 'POST' && aiAccountSyncMatch) {
+      const accountId = parsePositiveId(aiAccountSyncMatch[1])
+      const res = await syncSingleAiAccount(db, accountId)
+      if (!res.account) return json({ error: res.error || 'AI account not found' }, 404)
+      const leaderboard = buildAiLeaderboard(db, { window: '24h' })
+      return json({
+        ok: res.ok,
+        inserted: res.inserted,
+        error: res.error,
+        account: withSyncCommandTemplate(res.account, url.origin),
+        leaderboard,
+      }, res.ok ? 200 : 502)
+    }
+
+    const aiAccountRotateMatch = /^\/api\/ai-accounts\/(\d+)\/rotate-token$/i.exec(path)
+    if (method === 'POST' && aiAccountRotateMatch) {
+      const accountId = parsePositiveId(aiAccountRotateMatch[1])
+      const rotated = rotateAiAccountIngestToken(db, accountId)
+      if (!rotated) return json({ error: 'AI account not found' }, 404)
+      return json({
+        ok: true,
+        account: withSyncCommandTemplate(rotated.account, url.origin),
+        ingestToken: rotated.ingestToken,
+        syncCommand: buildLocalSyncCommand({
+          serverUrl: url.origin,
+          accountId: rotated.account.id,
+          provider: rotated.account.provider,
+          ingestToken: rotated.ingestToken,
+        }),
+      })
+    }
+
+    const aiAccountMatch = /^\/api\/ai-accounts\/(\d+)$/i.exec(path)
+    if (aiAccountMatch) {
+      const accountId = parsePositiveId(aiAccountMatch[1])
+      if (method === 'PATCH') {
+        const existing = getAiAccountById(db, accountId)
+        if (!existing) return json({ error: 'AI account not found' }, 404)
+        const body = await readJsonObject(req)
+        const patch: Parameters<typeof updateAiAccount>[2] = {}
+        if (body.label !== undefined) patch.label = parseTextInput(body.label, 'label', false, 100) ?? ''
+        if (body.connectionMode !== undefined) patch.connectionMode = parseEnumInput(body.connectionMode, 'connectionMode', ['cloud_api', 'local_cli'] as const)
+        if (body.externalAccountId !== undefined) patch.externalAccountId = parseTextInput(body.externalAccountId, 'externalAccountId', false, 160) ?? ''
+        if (body.config !== undefined) patch.config = validateAiAccountConfig(existing.provider, body.config)
+        if (body.secret !== undefined) patch.secret = parseTextInput(body.secret, 'secret', false, 512) ?? ''
+        if (body.enabled !== undefined) patch.enabled = parseBooleanInput(body.enabled, 'enabled')
+        const updated = updateAiAccount(db, accountId, patch)
+        if (!updated) return json({ error: 'AI account not found' }, 404)
+        syncAiLeaderboardTile(db)
+        return json({ ok: true, account: withSyncCommandTemplate(updated, url.origin) })
+      }
+      if (method === 'DELETE') {
+        const deleted = deleteAiAccount(db, accountId)
+        if (!deleted) return json({ error: 'AI account not found' }, 404)
+        syncAiLeaderboardTile(db)
+        return json({ ok: true })
+      }
+    }
+
+    if (method === 'GET' && path === '/api/ai-leaderboard') {
+      const rawWin = url.searchParams.get('window') ?? '24h'
+      const window = parseEnumInput(rawWin, 'window', ['24h', '7d', '30d'] as const)
+      return json(buildAiLeaderboard(db, { window }))
+    }
+
+    if (method === 'POST' && path === '/api/ai-leaderboard/sync') {
+      const result = await syncAllCloudAiAccounts(db)
+      return json({ ok: true, ...result })
+    }
+
+    // ========================================================================
+    // Boards, Tiles, SSE Stream, Integrations & Apple TV Pairing
+    // ========================================================================
+    if (method === 'GET' && path === '/api/boards') {
+      const boards = listBoards(db).map((b) => {
+        const theme = resolveBoardTheme(b.theme, b.autoThemeLat, b.autoThemeLng)
+        return { ...b, resolvedTheme: theme.resolvedTheme, solar: theme.solar }
+      })
+      return json({ boards })
+    }
+
+    const streamMatch = /^\/api\/boards\/([a-z0-9-]+)\/stream$/i.exec(path)
+    if (method === 'GET' && streamMatch) {
+      const slug = streamMatch[1]!
+      const encoder = new TextEncoder()
+      let unsubscribe: (() => void) | null = null
+      let heartbeat: ReturnType<typeof setInterval> | null = null
+
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (event: string, data: unknown, id?: number) => {
+            const lines = [
+              id !== undefined ? `id: ${id}` : '',
+              `event: ${event}`,
+              `data: ${JSON.stringify(data)}`,
+              '',
+              '',
+            ].filter(Boolean).join('\n')
+            controller.enqueue(encoder.encode(lines))
+          }
+
+          const board = getBoardBySlug(db, slug)
+          if (board) send('board.snapshot', board)
+
+          unsubscribe = tileBus.subscribe(slug, (ev) => {
+            send(ev.type, ev.payload, ev.revision)
+          })
+          heartbeat = setInterval(() => {
+            try { controller.enqueue(encoder.encode(': heartbeat\n\n')) }
+            catch {}
+          }, 15_000)
+        },
+        cancel() {
+          unsubscribe?.()
+          if (heartbeat) clearInterval(heartbeat)
+        },
+      })
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+          'Connection': 'keep-alive',
+        },
+      })
+    }
+
+    const refreshBoardMatch = /^\/api\/boards\/([a-z0-9-]+)\/refresh$/i.exec(path)
+    if (method === 'POST' && refreshBoardMatch) {
+      const tiles = await refreshBoardTiles(db, refreshBoardMatch[1]!)
+      return json({ ok: true, refreshed: tiles.length, tiles })
+    }
+
+    const boardMatch = /^\/api\/boards\/([a-z0-9-]+)$/i.exec(path)
+    if (method === 'GET' && boardMatch) {
+      const board = getBoardBySlug(db, boardMatch[1]!)
+      if (!board) return json({ error: 'Board not found' }, 404)
+      const theme = resolveBoardTheme(board.theme, board.autoThemeLat, board.autoThemeLng)
+      return json({ ...board, resolvedTheme: theme.resolvedTheme, solar: theme.solar })
+    }
+
+    if (method === 'PATCH' && boardMatch) {
+      const slug = boardMatch[1]!
+      const body = await readJsonObject(req)
+      if (body.theme !== undefined) {
+        const themeVal = parseEnumInput(body.theme, 'theme', ['light', 'dark', 'device', 'auto'] as const)
+        db.query('UPDATE boards SET theme = ?, updated_at = datetime(\'now\') WHERE slug = ?').run(themeVal, slug)
+        const board = getBoardBySlug(db, slug)
+        if (board) {
+          const theme = resolveBoardTheme(board.theme, board.autoThemeLat, board.autoThemeLng)
+          tileBus.publish({ type: 'theme.changed', boardSlug: slug, revision: Date.now(), payload: theme, timestamp: new Date().toISOString() })
+        }
+      }
+      if (body.rotationSeconds !== undefined) {
+        const rot = parseNumberInput(body.rotationSeconds, 'rotationSeconds', 0, 86400, false) ?? 0
+        db.query('UPDATE boards SET rotation_seconds = ?, updated_at = datetime(\'now\') WHERE slug = ?').run(Math.round(rot), slug)
+      }
+      const updated = getBoardBySlug(db, slug)
+      return updated ? json(updated) : json({ error: 'Board not found' }, 404)
+    }
+
+    const tilePosMatch = /^\/api\/tiles\/(\d+)\/position$/i.exec(path)
+    if (method === 'PATCH' && tilePosMatch) {
+      const tileId = parsePositiveId(tilePosMatch[1])
+      const body = await readJsonObject(req)
+      const position = parseTextInput(body.position, 'position', true, 16)!
+      const result = updateTilePosition(db, tileId, position)
+      if (result.collisions) return json({ error: 'Tile position collides with an existing tile', collisions: result.collisions }, 409)
+      return json({ ok: true, tile: result.tile })
+    }
+
+    const tileRefreshMatch = /^\/api\/boards\/([a-z0-9-]+)\/tiles\/([a-z0-9-]+)\/refresh$/i.exec(path)
+    if (method === 'POST' && tileRefreshMatch) {
+      const tile = await refreshTileByKey(db, tileRefreshMatch[1]!, tileRefreshMatch[2]!)
+      return tile ? json({ ok: true, tile }) : json({ error: 'Tile not found' }, 404)
+    }
+
+    // Webhook Ingest: POST /api/tiles/:key/push
+    const webhookMatch = /^\/api\/tiles\/([a-z0-9-]+)\/push$/i.exec(path)
+    if (method === 'POST' && webhookMatch) {
+      const tileKey = webhookMatch[1]!
+      const body = await readJsonObject(req)
+      const boardSlug = parseTextInput(body.board, 'board', false, 64) ?? 'studio'
+      const data = body.data !== undefined ? parseObjectInput(body.data, 'data') : {}
+      const tile = putTileData(db, boardSlug, tileKey, data, 'ok', null)
+      if (!tile) return json({ error: `Tile "${tileKey}" not found on board "${boardSlug}"` }, 404)
+      if (body.metric !== undefined) {
+        const metric = parseObjectInput(body.metric, 'metric')
+        const metricKey = parseTextInput(metric.key, 'metric.key', true, 80)!
+        const metricVal = parseNumberInput(metric.value, 'metric.value', -1e15, 1e15, false)
+        if (metricVal === null) throw new InputValidationError('metric.value is required')
+        recordTileSnapshot(db, tile.id, metricKey, metricVal)
+      }
+      return json({ ok: true, tile })
+    }
+
+    if (method === 'POST' && path === '/api/integrations') {
+      const body = await readJsonObject(req)
+      const provider = parseTextInput(body.provider, 'provider', true, 64)!
+      const label = parseTextInput(body.label, 'label', true, 120)!
+      const config = body.config !== undefined ? parseObjectInput(body.config, 'config') : {}
+      if (typeof config.url === 'string' && config.url.trim())
+        assertSafeUrl(config.url.trim(), false)
+      const secret = parseTextInput(body.secret, 'secret', false, 512) ?? undefined
+      const saved = saveIntegration(db, provider, label, config, secret)
+      return json({ ok: true, integration: saved })
+    }
+
+    // Apple TV / Mobile Zero-Typing 6-Digit Pairing
+    if (method === 'POST' && path === '/api/tv/pair/start') {
+      const body = await readJsonObject(req).catch(() => ({} as Record<string, unknown>))
+      const deviceName = parseTextInput(body.deviceName, 'deviceName', false, 80) ?? 'Apple TV'
+      const platform = body.platform !== undefined
+        ? parseEnumInput(body.platform, 'platform', ['tvos', 'macos', 'ios'] as const)
+        : 'tvos'
+      return json(startDevicePairing(db, deviceName, platform))
+    }
+
+    const pairStatusMatch = /^\/api\/tv\/pair\/([A-Za-z0-9-]+)\/status$/i.exec(path)
+    if (method === 'GET' && pairStatusMatch) {
+      return json(pollDevicePairing(db, pairStatusMatch[1]!))
+    }
+
+    const pairConfirmMatch = /^\/api\/tv\/pair\/([A-Za-z0-9-]+)\/confirm$/i.exec(path)
+    if (method === 'POST' && pairConfirmMatch) {
+      const body = await readJsonObject(req).catch(() => ({} as Record<string, unknown>))
+      const boardSlug = parseTextInput(body.boardSlug, 'boardSlug', false, 64) ?? 'studio'
+      const res = confirmDevicePairing(db, pairConfirmMatch[1]!, boardSlug)
+      return json(res, res.ok ? 200 : 400)
+    }
+
+    return json({ error: 'Not found' }, 404)
+  }
+  catch (err) {
+    if (err instanceof InputValidationError) {
+      return json({ error: err.message }, 422)
+    }
+    const message = err instanceof Error ? err.message : String(err)
+    if (message.includes('Blocked ') || message.includes('Unsupported URL protocol') || message.includes('must use https://') || message.includes('Invalid tile position') || message.includes('Invalid grid cell')) {
+      return json({ error: message }, 422)
+    }
+    if (message.includes('not found')) {
+      return json({ error: message }, 404)
+    }
+    return json({ error: message }, 400)
+  }
 }

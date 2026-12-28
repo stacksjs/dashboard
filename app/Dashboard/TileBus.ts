@@ -1,5 +1,5 @@
 export interface TileBusEvent {
-  type: 'tile.updated' | 'board.updated' | 'theme.changed' | 'tile.error'
+  type: 'tile.updated' | 'board.updated' | 'theme.changed' | 'tile.error' | 'leaderboard.updated'
   boardSlug: string
   tileKey?: string
   revision: number
