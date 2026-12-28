@@ -134,6 +134,28 @@ export interface AiProviderBreakdown {
   connectedCount: number
 }
 
+export interface AiDailyTrendPoint {
+  date: string
+  label: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  pct: number
+}
+
+export interface AiModelBreakdownEntry {
+  model: string
+  provider: string
+  providerName: string
+  color: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  share: number
+}
+
 export interface AiLeaderboardMember {
   rank: number
   id: number
@@ -144,6 +166,8 @@ export interface AiLeaderboardMember {
   role: string
   color: string
   active: boolean
+  streakDays: number
+  topModel: string
   connectedProviders: string[]
   tokens: string
   tokensRaw: number
@@ -190,6 +214,8 @@ export interface AiLeaderboardPayload extends Record<string, unknown> {
   }
   models: AiProviderBreakdown[]
   providers: AiProviderBreakdown[]
+  modelBreakdown: AiModelBreakdownEntry[]
+  dailyTrend: AiDailyTrendPoint[]
   series: number[]
   members: AiLeaderboardMember[]
   updatedAt: string
@@ -789,12 +815,13 @@ export function buildAiLeaderboard(
   const registeredProviders = listAiProviders()
 
   const snapshots = db.query(`
-    SELECT member_id, provider, bucket_start, total_tokens, estimated_cost_usd
+    SELECT member_id, provider, model, bucket_start, total_tokens, estimated_cost_usd
     FROM ai_usage_snapshots
     WHERE bucket_start >= ?
   `).all(iso30d) as Array<{
     member_id: number
     provider: string
+    model: string
     bucket_start: string
     total_tokens: number
     estimated_cost_usd: number
@@ -814,12 +841,14 @@ export function buildAiLeaderboard(
     t7d: number; c7d: number
     t30d: number; c30d: number
     byProvider: Map<string, { tokens: number; cost: number }>
+    byModel: Map<string, number>
+    activeDays: Set<string>
   }
   const memberStats = new Map<number, MemberTotals>()
   const ensureMemberStats = (id: number): MemberTotals => {
     let s = memberStats.get(id)
     if (!s) {
-      s = { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map() }
+      s = { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map(), byModel: new Map(), activeDays: new Set() }
       memberStats.set(id, s)
     }
     return s
@@ -830,7 +859,16 @@ export function buildAiLeaderboard(
   let team7dTokens = 0; let team7dCost = 0
   let team30dTokens = 0; let team30dCost = 0
   const teamByProvider = new Map<string, { tokens: number; cost: number }>()
+  const teamByModel = new Map<string, { model: string; provider: string; tokens: number; cost: number }>()
   const dailySeries = [0, 0, 0, 0, 0, 0, 0]
+  const trendDays = activeWindow === '30d' ? 14 : 7
+  const trendBuckets = new Map<string, { tokens: number; cost: number }>()
+  const trendDates: string[] = []
+  for (let i = trendDays - 1; i >= 0; i--) {
+    const d = new Date(nowMs - i * 86_400_000).toISOString().slice(0, 10)
+    trendDates.push(d)
+    trendBuckets.set(d, { tokens: 0, cost: 0 })
+  }
 
   const activeCutoffIso = activeWindow === '30d' ? iso30d : activeWindow === '7d' ? iso7d : iso24h
 
@@ -838,12 +876,23 @@ export function buildAiLeaderboard(
     const tokens = Math.max(0, Number(snap.total_tokens) || 0)
     const cost = Math.max(0, Number(snap.estimated_cost_usd) || 0)
     const ts = snap.bucket_start
+    const dayKey = ts.slice(0, 10)
     const ms = ensureMemberStats(snap.member_id)
+
+    if (tokens > 0 && dayKey.length === 10) {
+      ms.activeDays.add(dayKey)
+    }
 
     ms.t30d += tokens
     ms.c30d += cost
     team30dTokens += tokens
     team30dCost += cost
+
+    const trendEntry = trendBuckets.get(dayKey)
+    if (trendEntry) {
+      trendEntry.tokens += tokens
+      trendEntry.cost += cost
+    }
 
     if (ts >= iso7d) {
       ms.t7d += tokens
@@ -876,6 +925,14 @@ export function buildAiLeaderboard(
       tp.tokens += tokens
       tp.cost += cost
       teamByProvider.set(snap.provider, tp)
+
+      const modelName = (snap.model || '').trim() || getAiProvider(snap.provider)?.shortName || snap.provider
+      ms.byModel.set(modelName, (ms.byModel.get(modelName) ?? 0) + tokens)
+      const modelKey = `${snap.provider}::${modelName}`
+      const tm = teamByModel.get(modelKey) ?? { model: modelName, provider: snap.provider, tokens: 0, cost: 0 }
+      tm.tokens += tokens
+      tm.cost += cost
+      teamByModel.set(modelKey, tm)
     }
   }
 
@@ -914,9 +971,24 @@ export function buildAiLeaderboard(
     }
   })
 
+  const computeStreakDays = (activeDays: Set<string>): number => {
+    const todayKey = new Date(nowMs).toISOString().slice(0, 10)
+    const yesterdayKey = new Date(nowMs - 86_400_000).toISOString().slice(0, 10)
+    let cursorOffset = activeDays.has(todayKey) ? 0 : activeDays.has(yesterdayKey) ? 1 : -1
+    if (cursorOffset < 0) return 0
+    let streak = 0
+    while (cursorOffset < 30) {
+      const key = new Date(nowMs - cursorOffset * 86_400_000).toISOString().slice(0, 10)
+      if (!activeDays.has(key)) break
+      streak++
+      cursorOffset++
+    }
+    return streak
+  }
+
   // Build ranked member entries
   const rawMembers = members.map((m) => {
-    const s = memberStats.get(m.id) ?? { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map() }
+    const s = memberStats.get(m.id) ?? { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map(), byModel: new Map(), activeDays: new Set<string>() }
     const memberAccounts = accountsByMember.get(m.id) ?? []
     const connectedProviders = [...new Set(memberAccounts.map(a => a.provider))]
     const lastSyncedAt = memberAccounts
@@ -926,6 +998,9 @@ export function buildAiLeaderboard(
       .pop() ?? null
     const syncedRecently = lastSyncedAt ? Date.parse(lastSyncedAt) >= activeCutoffMs : false
     const active = syncedRecently || s.t24h > 0
+    const streakDays = computeStreakDays(s.activeDays)
+    const topModelEntry = [...s.byModel.entries()].sort((a, b) => b[1] - a[1])[0]
+    const topModel = topModelEntry ? topModelEntry[0] : ''
 
     const selectedTokens = activeWindow === '30d' ? s.t30d : activeWindow === '7d' ? s.t7d : s.t24h
     const selectedCost = activeWindow === '30d' ? s.c30d : activeWindow === '7d' ? s.c7d : s.c24h
@@ -954,6 +1029,8 @@ export function buildAiLeaderboard(
       role: m.role,
       color: m.accentColor,
       active,
+      streakDays,
+      topModel,
       connectedProviders,
       tokens: formatCompactTokens(selectedTokens),
       tokensRaw: selectedTokens,
@@ -998,6 +1075,8 @@ export function buildAiLeaderboard(
     role: entry.role,
     color: entry.color,
     active: entry.active,
+    streakDays: entry.streakDays,
+    topModel: entry.topModel,
     connectedProviders: entry.connectedProviders,
     tokens: entry.tokens,
     tokensRaw: entry.tokensRaw,
@@ -1020,6 +1099,40 @@ export function buildAiLeaderboard(
     model: entry.model,
     providerMix: entry.providerMix,
   }))
+
+  const peakTrendTokens = Math.max(1, ...trendDates.map(d => trendBuckets.get(d)?.tokens ?? 0))
+  const dailyTrend: AiDailyTrendPoint[] = trendDates.map((date) => {
+    const entry = trendBuckets.get(date) ?? { tokens: 0, cost: 0 }
+    const dt = new Date(`${date}T00:00:00Z`)
+    const label = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    return {
+      date,
+      label,
+      tokens: formatCompactTokens(entry.tokens),
+      tokensRaw: entry.tokens,
+      cost: formatUsd(entry.cost),
+      costUsd: Math.round(entry.cost * 100) / 100,
+      pct: entry.tokens > 0 ? Math.max(8, Math.round((entry.tokens / peakTrendTokens) * 100)) : 0,
+    }
+  })
+
+  const modelBreakdown: AiModelBreakdownEntry[] = [...teamByModel.values()]
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, 6)
+    .map((m) => {
+      const meta = getAiProvider(m.provider)
+      return {
+        model: m.model,
+        provider: m.provider,
+        providerName: meta?.shortName ?? m.provider,
+        color: meta?.color ?? '#64D2FF',
+        tokens: formatCompactTokens(m.tokens),
+        tokensRaw: m.tokens,
+        cost: formatUsd(m.cost),
+        costUsd: Math.round(m.cost * 100) / 100,
+        share: activeTotalTokens > 0 ? Math.max(1, Math.round((m.tokens / activeTotalTokens) * 100)) : 0,
+      }
+    })
 
   return {
     activeWindow,
@@ -1052,6 +1165,8 @@ export function buildAiLeaderboard(
     },
     models: providers,
     providers,
+    modelBreakdown,
+    dailyTrend,
     series: dailySeries.map(v => Math.round((v / 1_000_000) * 100) / 100),
     members: rankedMembers,
     updatedAt: now.toISOString(),
@@ -1158,6 +1273,106 @@ export function updateTilePosition(db: Database, tileId: number, position: strin
   const tile = mapTile(row)
   tileBus.publish({ type: 'board.updated', boardSlug: String(existing.slug), tileKey: tile.tileKey, revision: tile.revision, payload: tile, timestamp: now })
   return { tile }
+}
+
+export function addTileToBoard(
+  db: Database,
+  boardSlug: string,
+  input: {
+    type: string
+    title: string
+    position: string
+    tileKey?: string
+    data?: Record<string, unknown>
+    settings?: Record<string, unknown>
+    refreshIntervalSeconds?: number
+  },
+): { tile?: TileRecord; collisions?: Array<{ a: string; b: string; cell: string }> } {
+  parseGridPosition(input.position)
+  const board = db.query('SELECT id, slug, columns, rows FROM boards WHERE slug = ?').get(boardSlug) as { id: number; slug: string; columns: number; rows: number } | null
+  if (!board) throw new Error(`Board "${boardSlug}" not found.`)
+
+  const siblings = db.query('SELECT id, position FROM tiles WHERE board_id = ? AND is_visible = 1').all(board.id) as Array<{ id: number; position: string }>
+  const candidate = [
+    ...siblings.map(s => ({ id: s.id, position: s.position })),
+    { id: 'new-tile', position: input.position },
+  ]
+  const collisions = detectGridCollisions(candidate, Number(board.columns), Number(board.rows))
+  if (collisions.length > 0) return { collisions }
+
+  const baseKey = slugify(input.tileKey || input.title || input.type) || 'tile'
+  let tileKey = baseKey
+  let suffix = 2
+  while (db.query('SELECT 1 FROM tiles WHERE board_id = ? AND tile_key = ?').get(board.id, tileKey)) {
+    tileKey = `${baseKey}-${suffix++}`
+  }
+
+  const now = new Date().toISOString()
+  const interval = Math.max(15, Math.min(86_400, Math.round(input.refreshIntervalSeconds ?? 60)))
+  const inserted = db.query(`
+    INSERT INTO tiles (board_id, tile_key, type, title, position, data_json, settings_json, refresh_interval_seconds, status, last_fetched_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?, ?)
+    RETURNING *
+  `).get(
+    board.id,
+    tileKey,
+    input.type.trim(),
+    input.title.trim(),
+    input.position.trim().toLowerCase(),
+    JSON.stringify(input.data ?? {}),
+    JSON.stringify(input.settings ?? {}),
+    interval,
+    now,
+    now,
+  ) as Record<string, any>
+
+  const tile = mapTile(inserted)
+  tileBus.publish({ type: 'board.updated', boardSlug: board.slug, tileKey: tile.tileKey, revision: tile.revision, payload: tile, timestamp: now })
+  return { tile }
+}
+
+export function removeTileFromBoard(db: Database, tileId: number): { removed: boolean; boardSlug?: string } {
+  const existing = db.query('SELECT t.id, t.tile_key, t.revision, b.slug FROM tiles t JOIN boards b ON b.id = t.board_id WHERE t.id = ?').get(tileId) as { id: number; tile_key: string; revision: number; slug: string } | null
+  if (!existing) return { removed: false }
+  db.query('DELETE FROM tiles WHERE id = ?').run(tileId)
+  tileBus.publish({
+    type: 'board.updated',
+    boardSlug: existing.slug,
+    tileKey: existing.tile_key,
+    revision: existing.revision + 1,
+    payload: { removedTileId: tileId },
+    timestamp: new Date().toISOString(),
+  })
+  return { removed: true, boardSlug: existing.slug }
+}
+
+export function createBoard(
+  db: Database,
+  input: {
+    slug: string
+    name: string
+    description?: string
+    columns?: number
+    rows?: number
+    theme?: 'light' | 'dark' | 'device' | 'auto'
+    rotationSeconds?: number
+  },
+): BoardRecord {
+  const cleanSlug = slugify(input.slug || input.name)
+  if (!cleanSlug) throw new Error('Board slug is required.')
+  const dup = db.query('SELECT 1 FROM boards WHERE slug = ?').get(cleanSlug)
+  if (dup) throw new Error(`Board "${cleanSlug}" already exists.`)
+  const columns = Math.max(1, Math.min(12, Math.round(input.columns ?? 5)))
+  const rows = Math.max(1, Math.min(12, Math.round(input.rows ?? 4)))
+  const theme = input.theme ?? 'dark'
+  const rotationSeconds = Math.max(0, Math.min(86_400, Math.round(input.rotationSeconds ?? 0)))
+  const maxOrder = (db.query('SELECT COALESCE(MAX(sort_order), 0) as m FROM boards').get() as { m: number }).m
+  const row = db.query(`
+    INSERT INTO boards (slug, name, description, columns, rows, theme, rotation_seconds, is_default, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    RETURNING *
+  `).get(cleanSlug, input.name.trim(), (input.description ?? '').trim(), columns, rows, theme, rotationSeconds, maxOrder + 1) as Record<string, any>
+  return mapBoard(row)
 }
 
 function mapIntegration(row: Record<string, any>): IntegrationRecord {

@@ -19,11 +19,13 @@ import {
 } from './AiProviders'
 import { syncAllCloudAiAccounts, syncSingleAiAccount, testAiAccount } from './AiSyncService'
 import {
+  addTileToBoard,
   type AiAccountRecord,
   type AiUsageSnapshotInput,
   buildAiLeaderboard,
   confirmDevicePairing,
   createAiAccount,
+  createBoard,
   createTeamMember,
   deleteAiAccount,
   deleteIntegration,
@@ -42,6 +44,7 @@ import {
   recordAiUsageSnapshots,
   recordIntegrationSyncStatus,
   recordTileSnapshot,
+  removeTileFromBoard,
   rotateAiAccountIngestToken,
   saveIntegration,
   seedDashboardDatabase,
@@ -553,6 +556,41 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
       return updated ? json(updated) : json({ error: 'Board not found' }, 404)
     }
 
+    if (method === 'POST' && path === '/api/boards') {
+      const body = await readJsonObject(req)
+      const name = parseTextInput(body.name, 'name', true, 120)!
+      const slug = parseTextInput(body.slug, 'slug', false, 64) ?? name
+      const description = parseTextInput(body.description, 'description', false, 240) ?? ''
+      const columns = parseNumberInput(body.columns, 'columns', 1, 12, true) ?? 5
+      const rows = parseNumberInput(body.rows, 'rows', 1, 12, true) ?? 4
+      const theme = body.theme !== undefined
+        ? parseEnumInput(body.theme, 'theme', ['light', 'dark', 'device', 'auto'] as const)
+        : 'dark'
+      const rotationSeconds = parseNumberInput(body.rotationSeconds, 'rotationSeconds', 0, 86_400, true) ?? 0
+      const created = createBoard(db, { slug, name, description, columns, rows, theme, rotationSeconds })
+      return json({ ok: true, board: created }, 201)
+    }
+
+    const boardTilesMatch = /^\/api\/boards\/([a-z0-9-]+)\/tiles$/i.exec(path)
+    if (method === 'POST' && boardTilesMatch) {
+      const slug = boardTilesMatch[1]!
+      const body = await readJsonObject(req)
+      const type = parseTextInput(body.type, 'type', true, 64)!
+      const knownTypes = new Set(listTileDefinitions().map(d => d.type))
+      if (!knownTypes.has(type))
+        throw new InputValidationError(`Unknown tile type "${type}"`)
+      const title = parseTextInput(body.title, 'title', true, 120)!
+      const position = parseTextInput(body.position, 'position', true, 16)!
+      const tileKey = parseTextInput(body.tileKey, 'tileKey', false, 64) ?? undefined
+      const data = body.data !== undefined ? parseObjectInput(body.data, 'data') : {}
+      const settings = body.settings !== undefined ? parseObjectInput(body.settings, 'settings') : {}
+      const refreshIntervalSeconds = parseNumberInput(body.refreshIntervalSeconds, 'refreshIntervalSeconds', 15, 86_400, true) ?? 60
+      const result = addTileToBoard(db, slug, { type, title, position, tileKey, data, settings, refreshIntervalSeconds })
+      if (result.collisions)
+        return json({ error: 'Tile position collides with an existing tile', collisions: result.collisions }, 409)
+      return json({ ok: true, tile: result.tile }, 201)
+    }
+
     const tilePosMatch = /^\/api\/tiles\/(\d+)\/position$/i.exec(path)
     if (method === 'PATCH' && tilePosMatch) {
       const tileId = parsePositiveId(tilePosMatch[1])
@@ -561,6 +599,13 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
       const result = updateTilePosition(db, tileId, position)
       if (result.collisions) return json({ error: 'Tile position collides with an existing tile', collisions: result.collisions }, 409)
       return json({ ok: true, tile: result.tile })
+    }
+
+    const tileDeleteMatch = /^\/api\/tiles\/(\d+)$/i.exec(path)
+    if (method === 'DELETE' && tileDeleteMatch) {
+      const tileId = parsePositiveId(tileDeleteMatch[1])
+      const res = removeTileFromBoard(db, tileId)
+      return res.removed ? json({ ok: true, boardSlug: res.boardSlug }) : json({ error: 'Tile not found' }, 404)
     }
 
     const tileRefreshMatch = /^\/api\/boards\/([a-z0-9-]+)\/tiles\/([a-z0-9-]+)\/refresh$/i.exec(path)
@@ -753,6 +798,9 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
     const message = err instanceof Error ? err.message : String(err)
     if (message.includes('Blocked ') || message.includes('Unsupported URL protocol') || message.includes('must use https://') || message.includes('Invalid tile position') || message.includes('Invalid grid cell')) {
       return json({ error: message }, 422)
+    }
+    if (message.includes('already exists')) {
+      return json({ error: message }, 409)
     }
     if (message.includes('not found')) {
       return json({ error: message }, 404)
