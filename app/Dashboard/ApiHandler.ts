@@ -876,14 +876,29 @@ export async function handleDashboardApiRequest(
         if (parsed.protocol !== 'https:')
           throw new InputValidationError('Digest webhook URL must use https://')
       }
+      if (provider === 'ai-budget') {
+        const monthlyBudgetUsd = parseNumberInput(config.monthlyBudgetUsd, 'config.monthlyBudgetUsd', 1, 1_000_000, false)
+        if (monthlyBudgetUsd === null)
+          throw new InputValidationError('config.monthlyBudgetUsd must be between 1 and 1,000,000')
+        const warnThresholdPct = config.warnThresholdPct !== undefined
+          ? (parseNumberInput(config.warnThresholdPct, 'config.warnThresholdPct', 1, 100, true) ?? 80)
+          : 80
+        config.monthlyBudgetUsd = monthlyBudgetUsd
+        config.warnThresholdPct = warnThresholdPct
+      }
       const saved = saveIntegration(db, provider, label, config, secret)
+      if (provider === 'ai-budget')
+        syncAiLeaderboardTile(db)
       return json({ ok: true, integration: saved })
     }
 
     const integrationIdMatch = /^\/api\/integrations\/(\d+)$/i.exec(path)
     if (method === 'DELETE' && integrationIdMatch) {
       const integrationId = parsePositiveId(integrationIdMatch[1])
+      const existing = getIntegrationById(db, integrationId)
       const removed = deleteIntegration(db, integrationId)
+      if (removed && existing?.provider === 'ai-budget')
+        syncAiLeaderboardTile(db)
       return removed ? json({ ok: true }) : json({ error: 'Integration not found' }, 404)
     }
 

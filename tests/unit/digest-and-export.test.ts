@@ -120,4 +120,79 @@ describe('AI Leaderboard Export, Member Drill-Down & Slack/Discord Digest', () =
     expect(delivered[0]?.url).toBe('https://hooks.slack.com/services/T000/B000/SECRET')
     expect(delivered[0]?.body).toContain('Team AI Leaderboard (7d)')
   })
+
+  test('tracks monthly AI spend budget status (ok -> warning -> exceeded) and flags alerts in Slack/Discord digests', async () => {
+    const db = openDashboardDb(dbPath)
+    seedDashboardDatabase(db)
+
+    // Add realistic monthly spend so total 30d spend is $90.00 ($0.54 + $89.46)
+    const spender = createTeamMember(db, { name: 'Budget Tester', githubHandle: 'budgetdev', role: 'Lead' })
+    const { account: spendAccount } = createAiAccount(db, {
+      memberId: spender.id,
+      provider: 'codex',
+      connectionMode: 'local_cli',
+      label: 'Budget Codex',
+    })
+    recordAiUsageSnapshots(db, spendAccount.id, [
+      { bucketStart: new Date().toISOString(), model: 'gpt-5.3-codex', inputTokens: 1_500_000, outputTokens: 500_000, totalTokens: 2_000_000, estimatedCostUsd: 89.46, requestCount: 40 },
+    ])
+
+    // Invalid budget rejected (422)
+    const badBudget = await handleDashboardApiRequest(new Request('http://localhost/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ai-budget', label: 'Bad Budget', config: { monthlyBudgetUsd: 0 } }),
+    }), db)
+    expect(badBudget.status).toBe(422)
+
+    // Healthy ok budget ($200 -> 45% used)
+    const okSave = await handleDashboardApiRequest(new Request('http://localhost/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'ai-budget',
+        label: 'Monthly AI Budget',
+        config: { monthlyBudgetUsd: 200, warnThresholdPct: 80 },
+      }),
+    }), db)
+    expect(okSave.status).toBe(200)
+    const okBoard = buildAiLeaderboard(db, { window: '30d' })
+    expect(okBoard.budget?.status).toBe('ok')
+    expect(okBoard.budget?.usedPct).toBe(45)
+
+    // Warning budget ($100 -> 90% used => warning at 80% threshold)
+    const warnSave = await handleDashboardApiRequest(new Request('http://localhost/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'ai-budget',
+        label: 'Monthly AI Budget',
+        config: { monthlyBudgetUsd: 100, warnThresholdPct: 80 },
+      }),
+    }), db)
+    expect(warnSave.status).toBe(200)
+
+    const warnBoard = buildAiLeaderboard(db, { window: '30d' })
+    expect(warnBoard.budget?.status).toBe('warning')
+    expect(warnBoard.budget?.usedPct).toBe(90)
+    const warnSlack = buildDigestPayload(warnBoard, 'slack')
+    expect(String(warnSlack.text)).toContain('[BUDGET WARNING]')
+
+    // Exceeded budget ($80 < $90 -> exceeded)
+    const exceedSave = await handleDashboardApiRequest(new Request('http://localhost/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'ai-budget',
+        label: 'Monthly AI Budget',
+        config: { monthlyBudgetUsd: 80, warnThresholdPct: 80 },
+      }),
+    }), db)
+    expect(exceedSave.status).toBe(200)
+    const exceededBoard = buildAiLeaderboard(db, { window: '30d' })
+    expect(exceededBoard.budget?.status).toBe('exceeded')
+    const exceededDiscord = buildDigestPayload(exceededBoard, 'discord')
+    expect(String(exceededDiscord.content)).toContain('[BUDGET EXCEEDED]')
+    expect((exceededDiscord.embeds as Array<{ color: number }>)[0]?.color).toBe(0xFF453A)
+  })
 })

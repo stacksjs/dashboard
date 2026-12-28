@@ -102,10 +102,13 @@ export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: Di
     .map(p => `${p.name}: ${p.tokens} (${p.share}%)`)
     .join(' · ')
   const standingsText = topLines.length > 0 ? topLines.join('\n') : 'No connected team usage yet.'
+  const budgetLine = leaderboard.budget
+    ? `${leaderboard.budget.status === 'exceeded' ? '[BUDGET EXCEEDED] ' : leaderboard.budget.status === 'warning' ? '[BUDGET WARNING] ' : ''}$${leaderboard.budget.spend30dUsd.toFixed(2)} / $${leaderboard.budget.monthlyBudgetUsd.toFixed(2)} (${leaderboard.budget.usedPct}% of 30d budget)`
+    : ''
 
   if (target === 'slack') {
     return {
-      text: `${headline}\n${standingsText}`,
+      text: `${headline}${budgetLine ? `\n${budgetLine}` : ''}\n${standingsText}`,
       blocks: [
         {
           type: 'header',
@@ -115,7 +118,7 @@ export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: Di
           type: 'section',
           text: {
             type: 'mrkdwn',
-            text: `*Total:* ${leaderboard.totalTokens} tokens (${leaderboard.totalCost}) · *Delta:* ${leaderboard.delta}\n*Providers:* ${providerLine}`,
+            text: `*Total:* ${leaderboard.totalTokens} tokens (${leaderboard.totalCost}) · *Delta:* ${leaderboard.delta}\n*Providers:* ${providerLine}${budgetLine ? `\n*Monthly Budget:* ${budgetLine}` : ''}`,
           },
         },
         {
@@ -131,16 +134,17 @@ export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: Di
 
   if (target === 'discord') {
     return {
-      content: headline,
+      content: `${headline}${budgetLine ? ` · ${budgetLine}` : ''}`,
       embeds: [
         {
           title: `Stacks Team AI Leaderboard (${windowLabel})`,
-          color: 0x0A84FF,
+          color: leaderboard.budget?.status === 'exceeded' ? 0xFF453A : leaderboard.budget?.status === 'warning' ? 0xFF9F0A : 0x0A84FF,
           description: standingsText,
           fields: [
             { name: 'Total Tokens', value: leaderboard.totalTokens, inline: true },
             { name: 'Estimated Spend', value: leaderboard.totalCost, inline: true },
             { name: 'Connected Accounts', value: String(leaderboard.connectedAccountsCount), inline: true },
+            ...(budgetLine ? [{ name: 'Monthly Budget', value: budgetLine, inline: false }] : []),
             { name: 'Provider Mix', value: providerLine || '—', inline: false },
           ],
           timestamp: leaderboard.updatedAt,
@@ -157,6 +161,7 @@ export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: Di
     totalTokensRaw: leaderboard.totalTokensRaw,
     totalCost: leaderboard.totalCost,
     totalCostUsd: leaderboard.totalCostUsd,
+    budget: leaderboard.budget,
     providers: leaderboard.providers,
     modelBreakdown: leaderboard.modelBreakdown,
     members: leaderboard.members.slice(0, 10).map(m => ({

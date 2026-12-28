@@ -198,6 +198,15 @@ export interface AiLeaderboardMember {
   }>
 }
 
+export interface AiBudgetStatus {
+  monthlyBudgetUsd: number
+  warnThresholdPct: number
+  spend30dUsd: number
+  remainingUsd: number
+  usedPct: number
+  status: 'ok' | 'warning' | 'exceeded'
+}
+
 export interface AiLeaderboardPayload extends Record<string, unknown> {
   activeWindow: '24h' | '7d' | '30d'
   hasConnectedAccounts: boolean
@@ -207,6 +216,7 @@ export interface AiLeaderboardPayload extends Record<string, unknown> {
   totalCost: string
   totalCostUsd: number
   delta: string
+  budget: AiBudgetStatus | null
   windows: {
     '24h': { totalTokens: string; totalTokensRaw: number; totalCost: string; totalCostUsd: number }
     '7d': { totalTokens: string; totalTokensRaw: number; totalCost: string; totalCostUsd: number }
@@ -1134,6 +1144,20 @@ export function buildAiLeaderboard(
       }
     })
 
+  const budgetRow = getIntegrationByProvider(db, 'ai-budget')
+  let budget: AiBudgetStatus | null = null
+  if (budgetRow && budgetRow.enabled) {
+    const monthlyBudgetUsd = Number(budgetRow.config?.monthlyBudgetUsd ?? 0)
+    if (Number.isFinite(monthlyBudgetUsd) && monthlyBudgetUsd > 0) {
+      const warnThresholdPct = Math.max(1, Math.min(100, Math.round(Number(budgetRow.config?.warnThresholdPct ?? 80) || 80)))
+      const spend30dUsd = Math.round(team30dCost * 100) / 100
+      const usedPct = Math.round((spend30dUsd / monthlyBudgetUsd) * 100)
+      const remainingUsd = Math.round(Math.max(0, monthlyBudgetUsd - spend30dUsd) * 100) / 100
+      const status: AiBudgetStatus['status'] = usedPct >= 100 ? 'exceeded' : usedPct >= warnThresholdPct ? 'warning' : 'ok'
+      budget = { monthlyBudgetUsd, warnThresholdPct, spend30dUsd, remainingUsd, usedPct, status }
+    }
+  }
+
   return {
     activeWindow,
     hasConnectedAccounts: accounts.length > 0,
@@ -1143,6 +1167,7 @@ export function buildAiLeaderboard(
     totalCost: formatUsd(activeTotalCost),
     totalCostUsd: Math.round(activeTotalCost * 100) / 100,
     delta,
+    budget,
     windows: {
       '24h': {
         totalTokens: formatCompactTokens(team24hTokens),
