@@ -1,0 +1,319 @@
+{{-- Main.stx: Native iOS mobile Stacks Dashboard wallboard — single-column bento stack with adaptive Liquid Glass. --}}
+<script client>
+interface MobileLeaderboardMember {
+  rank: number
+  name: string
+  active: boolean
+  tokens24h: string
+  cost24h: string
+  model: string
+}
+
+interface MobileProviderSummary {
+  provider: string
+  name: string
+  tokens: string
+  share: number
+  color: string
+}
+
+const activeBoard = state<'studio' | 'ops'>('studio')
+const boardTitle = state('Stacks HQ · LA')
+const statusText = state('Live')
+const refreshing = state(false)
+
+const clockText = state('--:--')
+const tempText = state('73°')
+const conditionText = state('Los Angeles · 23°C · 44%')
+
+const chrisStatus = state('In LA Studio · 14 commits')
+const chrisHeadline = state('craft: native Apple TV host & Top Shelf')
+const glennHeadline = state('11 commits · 2 PRs · ORM query cache')
+
+const aiHasAccounts = state(false)
+const aiTotalText = state('0')
+const aiCostText = state('$0.00 · Unlinked')
+const aiMixLine = state('Claude 0 · Gemini 0 · Codex 0')
+const aiTopMembers = state<MobileLeaderboardMember[]>([])
+
+const uptimeText = state('99.98%')
+const uptimeSub = state('Operational · 34ms avg')
+const analyticsText = state('248.6k')
+const analyticsSub = state('418 live · +31.2%')
+const ticketsText = state('42 Open · 19 Closed · 7 New')
+const logRateText = state('4.2k/s')
+const logSub = state('99.4% 2xx · 0.08% err')
+const downloadsText = state('19.47M')
+const downloadsSub = state('665 org pkgs · 15 orgs')
+const nowTrack = state('Midnight City (Instrumental)')
+const nowArtist = state('M83 · Apple Music')
+
+function tick(): void {
+  clockText.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+}
+
+function openRoute(path: string): void {
+  const c = (globalThis as any).craft
+  c?.haptics?.selection?.()
+  if (c?.navigation?.open) c.navigation.open(path)
+  else c?.navigation?.push?.(path === '/leaderboard' ? 'Leaderboard' : path === '/settings' ? 'Settings' : 'Main')
+}
+
+function applyAiLeaderboard(data: Record<string, any>): void {
+  const linked = Boolean(data.hasConnectedAccounts)
+  aiHasAccounts.set(linked)
+  aiTotalText.set(String(data.totalTokens ?? '0'))
+  aiCostText.set(`${data.totalCost ?? '$0.00'} · ${data.delta ?? (linked ? 'Live' : 'Unlinked')}`)
+  const providers: MobileProviderSummary[] = Array.isArray(data.providers)
+    ? data.providers
+    : Array.isArray(data.models)
+      ? data.models
+      : []
+  if (providers.length > 0) {
+    aiMixLine.set(providers.map(p => `${p.name} ${p.tokens}`).join(' · '))
+  }
+  aiTopMembers.set(Array.isArray(data.members) ? data.members.slice(0, 3) : [])
+}
+
+async function loadBoard(slug: 'studio' | 'ops' = activeBoard()): Promise<void> {
+  activeBoard.set(slug)
+  try {
+    const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const board = await res.json() as { name?: string; tiles?: Array<{ tileKey?: string; type: string; data: Record<string, any> }> }
+    if (board.name) boardTitle.set(board.name)
+    for (const tile of board.tiles ?? []) {
+      if (tile.type === 'time-weather') {
+        const tc = Number(tile.data.tempC ?? 23)
+        tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
+        conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
+      }
+      else if (tile.type === 'team-work' && tile.tileKey === 'chris-work') {
+        chrisStatus.set(`${tile.data.status ?? 'Active'} · ${tile.data.commitsToday ?? 0} commits`)
+        const items = Array.isArray(tile.data.items) ? tile.data.items : []
+        if (items[0]) chrisHeadline.set(`${items[0].repo}: ${items[0].title}`)
+      }
+      else if (tile.type === 'team-work' && tile.tileKey === 'glenn-work') {
+        const items = Array.isArray(tile.data.items) ? tile.data.items : []
+        const topItem = items[0] ? `${items[0].repo}: ${items[0].title}` : 'ORM & Cloud'
+        glennHeadline.set(`${tile.data.commitsToday ?? 0} commits · ${tile.data.openPrs ?? 0} PRs · ${topItem}`)
+      }
+      else if (tile.type === 'ai-token-usage') {
+        applyAiLeaderboard(tile.data)
+      }
+      else if (tile.type === 'uptime-status') {
+        uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
+        uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
+      }
+      else if (tile.type === 'analytics-hq') {
+        analyticsText.set(String(tile.data.views24h ?? '248.6k'))
+        analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
+      }
+      else if (tile.type === 'issues-tickets') {
+        ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
+      }
+      else if (tile.type === 'log-hq') {
+        logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
+        logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
+      }
+      else if (tile.type === 'ecosystem-downloads') {
+        downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
+        downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
+      }
+      else if (tile.type === 'now-playing') {
+        nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
+        nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.source ?? 'Apple Music'}`)
+      }
+    }
+    statusText.set(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+  }
+  catch {
+    statusText.set('Offline · Cached')
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  refreshing.set(true)
+  try {
+    await loadBoard(activeBoard())
+    const lbRes = await fetch('/api/ai-leaderboard?window=24h', { cache: 'no-store' })
+    if (lbRes.ok) applyAiLeaderboard(await lbRes.json() as Record<string, any>)
+  }
+  catch {}
+  finally {
+    refreshing.set(false)
+  }
+}
+
+onMount(() => {
+  tick()
+  const clockIv = setInterval(tick, 1000)
+  const syncIv = setInterval(() => { void loadBoard(activeBoard()) }, 30_000)
+  void refreshAll()
+
+  let es: any = null
+  if (typeof EventSource === 'function') {
+    try {
+      es = new EventSource('/api/boards/studio/stream')
+      es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
+        try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
+        catch {}
+      })
+      es.addEventListener('tile.updated', () => {
+        void loadBoard(activeBoard())
+      })
+    }
+    catch {}
+  }
+
+  return () => {
+    clearInterval(clockIv)
+    clearInterval(syncIv)
+    es?.close?.()
+  }
+})
+</script>
+
+<SafeAreaView class="flex-1 bg-[#F3F5F8] dark:bg-[#07090F]" testID="mobile-dashboard">
+  <ScrollView class="flex-1" @refresh="refreshAll()" :refreshing="refreshing">
+    <View class="flex-col gap-3.5 p-4 pb-8">
+      {{-- Header Status Pill --}}
+      <View class="flex-row items-center justify-between px-4 py-3 bg-white/85 dark:bg-white/10 border border-black/10 rounded-2xl dark:border-white/20" material="glass">
+        <View class="flex-row gap-2.5 items-center">
+          <View class="h-2.5 w-2.5 bg-[#30D158] rounded-full" />
+          <View class="flex-col">
+            <Text class="font-bold text-[16px] text-slate-900 dark:text-white" :text="boardTitle()" />
+            <Text class="font-mono text-[11px] text-slate-500 dark:text-white/60" :text="statusText()" />
+          </View>
+        </View>
+        <View class="flex-row gap-2">
+          <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-black/5 dark:bg-white/10 rounded-xl" @click="openRoute('/leaderboard')" testID="mobile-nav-leaderboard">
+            <Text class="font-semibold text-[#0A84FF] text-[13px]">Ranks</Text>
+          </Pressable>
+          <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-black/5 dark:bg-white/10 rounded-xl" @click="openRoute('/settings')" testID="mobile-nav-settings">
+            <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">Settings</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {{-- Board Switcher --}}
+      <View class="flex-row gap-2">
+        <Pressable
+          :class="activeBoard() === 'studio' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadBoard('studio')"
+        >
+          <Text :class="activeBoard() === 'studio' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/80'">Stacks HQ · LA</Text>
+        </Pressable>
+        <Pressable
+          :class="activeBoard() === 'ops' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadBoard('ops')"
+        >
+          <Text :class="activeBoard() === 'ops' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/80'">Engineering Ops</Text>
+        </Pressable>
+      </View>
+
+      {{-- Hero Card: Team AI Leaderboard --}}
+      <Pressable
+        class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20"
+        material="glass"
+        testID="mobile-ai-leaderboard-card"
+        @click="aiHasAccounts() ? openRoute('/leaderboard') : openRoute('/settings')"
+      >
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team AI Leaderboard</Text>
+          <Text :class="aiHasAccounts() ? 'text-[12px] font-semibold text-[#30D158]' : 'text-[12px] font-semibold text-[#0A84FF]'" :text="aiHasAccounts() ? 'View All Ranks →' : 'Connect in Settings →'" />
+        </View>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[32px] text-slate-900 dark:text-white" :text="aiTotalText()" />
+          <Text class="font-mono text-[#30D158] text-[13px]" :text="aiCostText()" />
+        </View>
+        <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="aiMixLine()" />
+
+        <View :if="aiHasAccounts() && aiTopMembers().length > 0" class="flex-col gap-2">
+          <View :for="m in aiTopMembers()" class="flex-row items-center justify-between px-3 py-2.5 bg-black/5 dark:bg-white/10 rounded-2xl">
+            <View class="flex-row gap-2 items-center">
+              <Text class="font-bold font-mono text-[#FF9F0A] text-[13px]" :text="`#${m.rank}`" />
+              <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${m.name}${m.active ? ' ●' : ''}`" />
+            </View>
+            <Text class="font-mono text-[13px] text-slate-700 dark:text-white/85" :text="`${m.tokens24h} · ${m.cost24h}`" />
+          </View>
+        </View>
+
+        <View :if="!aiHasAccounts()" class="flex-col gap-1.5 p-3 bg-[#0A84FF]/10 border border-[#0A84FF]/25 rounded-2xl">
+          <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">No AI accounts connected yet</Text>
+          <Text class="text-[12px] text-slate-600 dark:text-white/70">Tap to connect Claude, Codex / ChatGPT, or Antigravity / Gemini in Settings.</Text>
+        </View>
+      </Pressable>
+
+      {{-- Los Angeles Time & Weather --}}
+      <View class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Los Angeles</Text>
+        <View class="flex-row items-end justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[34px] text-slate-900 dark:text-white" :text="clockText()" />
+          <View class="flex-col items-end">
+            <Text class="font-bold font-mono tabular-nums text-[#FF9F0A] text-[28px]" :text="tempText()" />
+            <Text class="text-[12px] text-slate-600 dark:text-white/70" :text="conditionText()" />
+          </View>
+        </View>
+      </View>
+
+      {{-- Team Work Stack --}}
+      <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Chris · Work</Text>
+          <Text class="font-mono text-[#30D158] text-[12px]" :text="chrisStatus()" />
+        </View>
+        <Text class="text-[14px] text-slate-900 dark:text-white" :text="chrisHeadline()" />
+      </View>
+
+      <View class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#0A84FF] text-[11px] uppercase dark:text-[#64D2FF]">Glenn · Work</Text>
+        <Text class="text-[14px] text-slate-900 dark:text-white" :text="glennHeadline()" />
+      </View>
+
+      {{-- HQ Suite Bento Cards --}}
+      <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[11px] uppercase">StatusHQ</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[28px] text-slate-900 dark:text-white" :text="uptimeText()" />
+          <Text class="text-[#30D158] text-[13px]" :text="uptimeSub()" />
+        </View>
+      </View>
+
+      <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#0A84FF] text-[11px] uppercase dark:text-[#64D2FF]">AnalyticsHQ</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[28px] text-slate-900 dark:text-white" :text="analyticsText()" />
+          <Text class="font-mono text-[#30D158] text-[13px]" :text="analyticsSub()" />
+        </View>
+      </View>
+
+      <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#FF9F0A] text-[11px] uppercase">BugHQ</Text>
+        <Text class="font-mono font-semibold tabular-nums text-[16px] text-slate-900 dark:text-white" :text="ticketsText()" />
+      </View>
+
+      <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">LogHQ</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[26px] text-slate-900 dark:text-white" :text="logRateText()" />
+          <Text class="font-mono text-[#30D158] text-[13px]" :text="logSub()" />
+        </View>
+      </View>
+
+      <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Stacks Ecosystem</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[28px] text-slate-900 dark:text-white" :text="downloadsText()" />
+          <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="downloadsSub()" />
+        </View>
+      </View>
+
+      <View class="flex-col gap-1 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[#FF375F] text-[11px] uppercase">LA Studio Audio</Text>
+        <Text class="font-semibold text-[16px] text-slate-900 dark:text-white" :text="nowTrack()" />
+        <Text class="text-[13px] text-slate-600 dark:text-white/70" :text="nowArtist()" />
+      </View>
+    </View>
+  </ScrollView>
+</SafeAreaView>

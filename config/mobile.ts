@@ -3,12 +3,79 @@ import process from 'node:process'
 
 const env = typeof Bun !== 'undefined' ? Bun.env : process.env
 
+interface TvosMobileConfig {
+  appName: string
+  bundleId: string
+  teamId?: string
+  version?: string
+  buildNumber?: string
+  deploymentTarget?: string
+  url?: string
+  appearance?: 'light' | 'dark' | 'system'
+  backgroundColor?: string
+  backgroundColorDark?: string
+  tintColor?: string
+  keepAwake?: boolean
+  appGroup?: string
+  bonjour?: {
+    serviceType: string
+    localNetworkUsageDescription: string
+  }
+  topShelf?: {
+    enabled: boolean
+    style: string
+  }
+  nativeScreens: Record<string, string>
+  nativeScreensDir: string
+  initialScreen: string
+}
+
+type DashboardMobileConfig = MobileConfig & {
+  tvos?: TvosMobileConfig
+}
+
 export default {
+  ios: {
+    appName: 'Stacks Dashboard',
+    bundleId: 'com.stacksjs.dashboard.ios',
+    teamId: env.APPLE_TEAM_ID || undefined,
+    version: env.IOS_APP_VERSION || '1.0.0',
+    buildNumber: env.APPLE_BUILD_NUMBER || '1',
+    deploymentTarget: '17.0',
+    renderer: 'native',
+    url: env.MOBILE_URL || env.DASHBOARD_URL || 'http://127.0.0.1:3280',
+    appearance: 'system',
+    backgroundColor: '#F3F5F8',
+    backgroundColorDark: '#07090F',
+    tintColor: '#0A84FF',
+    urlSchemes: ['stacksdash'],
+    orientations: ['portrait', 'landscape-left', 'landscape-right'],
+    deviceFamilies: ['iphone', 'ipad'],
+    appIcon: 'resources/assets/images/app-icon.png',
+    nativeScreensDir: 'resources/native/mobile',
+    nativeScreens: {
+      '/': 'Main',
+      '/leaderboard': 'Leaderboard',
+      '/settings': 'Settings',
+    },
+    tabs: [
+      { id: '/', title: 'Wallboard', symbol: 'rectangle.grid.2x2.fill' },
+      { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy.fill' },
+      { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
+    ],
+    capabilities: {
+      haptics: true,
+      keepAwake: true,
+      localNetwork: true,
+      clipboard: true,
+      secureStorage: true,
+    },
+  },
   tvos: {
     appName: 'Stacks Dashboard',
     bundleId: 'com.stacksjs.dashboard.tv',
-    teamId: env.APPLE_TEAM_ID || '',
-    version: env.TVOS_APP_VERSION || '0.1.0',
+    teamId: env.APPLE_TEAM_ID || undefined,
+    version: env.TVOS_APP_VERSION || '1.0.0',
     buildNumber: env.APPLE_BUILD_NUMBER || '1',
     deploymentTarget: '17.0',
     url: env.DASHBOARD_TV_URL || 'http://127.0.0.1:3280',
@@ -33,4 +100,4 @@ export default {
     nativeScreensDir: 'resources/native/tv',
     initialScreen: 'TV',
   },
-} satisfies MobileConfig
+} satisfies DashboardMobileConfig

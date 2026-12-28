@@ -1,0 +1,219 @@
+{{-- Leaderboard.stx: Native iOS Team AI Leaderboard with 24h/7d/30d switcher, provider mix & live updates. --}}
+<script client>
+interface MobileRankMember {
+  rank: number
+  name: string
+  githubHandle: string
+  role: string
+  active: boolean
+  tokens24h: string
+  cost24h: string
+  tokens7d: string
+  cost7d: string
+  tokens30d: string
+  cost30d: string
+  model: string
+}
+
+interface MobileProviderRow {
+  provider: string
+  name: string
+  tokens: string
+  cost: string
+  share: number
+  color: string
+  connectedCount: number
+}
+
+const activeWindow = state<'24h' | '7d' | '30d'>('24h')
+const refreshing = state(false)
+const syncing = state(false)
+const hasAccounts = state(false)
+const connectedCount = state(0)
+const totalTokens = state('0')
+const totalCost = state('$0.00')
+const deltaText = state('Unlinked')
+const notice = state('')
+const providers = state<MobileProviderRow[]>([])
+const members = state<MobileRankMember[]>([])
+
+function openRoute(path: string): void {
+  const c = (globalThis as any).craft
+  c?.haptics?.selection?.()
+  if (c?.navigation?.open) c.navigation.open(path)
+  else c?.navigation?.push?.(path === '/settings' ? 'Settings' : 'Main')
+}
+
+function applyPayload(data: Record<string, any>): void {
+  hasAccounts.set(Boolean(data.hasConnectedAccounts))
+  connectedCount.set(Number(data.connectedAccountsCount ?? 0))
+  totalTokens.set(String(data.totalTokens ?? '0'))
+  totalCost.set(String(data.totalCost ?? '$0.00'))
+  deltaText.set(String(data.delta ?? 'Live'))
+  providers.set(Array.isArray(data.providers) ? data.providers : [])
+  members.set(Array.isArray(data.members) ? data.members : [])
+}
+
+async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Promise<void> {
+  activeWindow.set(win)
+  refreshing.set(true)
+  try {
+    const res = await fetch(`/api/ai-leaderboard?window=${win}`, { cache: 'no-store' })
+    if (!res.ok) return
+    applyPayload(await res.json() as Record<string, any>)
+  }
+  catch {
+    notice.set('Could not load leaderboard.')
+  }
+  finally {
+    refreshing.set(false)
+  }
+}
+
+async function syncCloudNow(): Promise<void> {
+  syncing.set(true)
+  notice.set('')
+  try {
+    const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
+    const data = await res.json() as { ok?: boolean; synced?: number; error?: string }
+    if (res.ok) {
+      notice.set(`Synced ${data.synced ?? 0} cloud account(s).`)
+      await loadLeaderboard(activeWindow())
+    }
+    else {
+      notice.set(data.error || 'Sync failed.')
+    }
+  }
+  catch {
+    notice.set('Offline — could not sync.')
+  }
+  finally {
+    syncing.set(false)
+  }
+}
+
+onMount(() => {
+  void loadLeaderboard('24h')
+  const iv = setInterval(() => { void loadLeaderboard(activeWindow()) }, 30_000)
+
+  let es: any = null
+  if (typeof EventSource === 'function') {
+    try {
+      es = new EventSource('/api/boards/studio/stream')
+      es.addEventListener('leaderboard.updated', () => {
+        void loadLeaderboard(activeWindow())
+      })
+    }
+    catch {}
+  }
+
+  return () => {
+    clearInterval(iv)
+    es?.close?.()
+  }
+})
+</script>
+
+<SafeAreaView class="flex-1 bg-[#F3F5F8] dark:bg-[#07090F]" testID="mobile-leaderboard">
+  <ScrollView class="flex-1" @refresh="loadLeaderboard(activeWindow())" :refreshing="refreshing">
+    <View class="flex-col gap-4 p-4 pb-8">
+      {{-- Header --}}
+      <View class="flex-row items-center justify-between">
+        <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-white/85 dark:bg-white/10 border border-black/10 rounded-xl dark:border-white/15" @click="openRoute('/')">
+          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white">← Board</Text>
+        </Pressable>
+        <Text class="font-bold text-[18px] text-slate-900 dark:text-white">AI Leaderboard</Text>
+        <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="openRoute('/settings')" testID="mobile-lb-settings">
+          <Text class="font-semibold text-[14px] text-white">Connect</Text>
+        </Pressable>
+      </View>
+
+      {{-- Window Selector (44pt touch targets) --}}
+      <View class="flex-row gap-2">
+        <Pressable
+          :class="activeWindow() === '24h' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadLeaderboard('24h')"
+        >
+          <Text :class="activeWindow() === '24h' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-700 dark:text-white/80'">24h</Text>
+        </Pressable>
+        <Pressable
+          :class="activeWindow() === '7d' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadLeaderboard('7d')"
+        >
+          <Text :class="activeWindow() === '7d' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-700 dark:text-white/80'">7d</Text>
+        </Pressable>
+        <Pressable
+          :class="activeWindow() === '30d' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadLeaderboard('30d')"
+        >
+          <Text :class="activeWindow() === '30d' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-700 dark:text-white/80'">30d</Text>
+        </Pressable>
+      </View>
+
+      <View :if="notice()" class="px-3 py-2 bg-[#30D158]/15 rounded-xl">
+        <Text class="text-[#30D158] text-[13px]" :text="notice()" />
+      </View>
+
+      {{-- Team Totals Hero Card --}}
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60" :text="`Team Usage (${activeWindow()})`" />
+          <Text class="font-mono text-[#30D158] text-[12px]" :text="`${connectedCount()} connected · ${deltaText()}`" />
+        </View>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-bold font-mono tabular-nums text-[36px] text-slate-900 dark:text-white" :text="totalTokens()" />
+          <Text class="font-mono font-semibold tabular-nums text-[18px] text-slate-600 dark:text-white/75" :text="totalCost()" />
+        </View>
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-black/5 dark:bg-white/15 rounded-xl" @click="syncCloudNow()">
+          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="syncing() ? 'Syncing Cloud APIs...' : 'Sync Cloud APIs Now'" />
+        </Pressable>
+      </View>
+
+      {{-- Provider Breakdown --}}
+      <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Provider Breakdown</Text>
+        <View :for="prov in providers()" class="flex-row items-center justify-between px-3.5 py-2.5 bg-black/5 dark:bg-white/10 rounded-2xl">
+          <View class="flex-col">
+            <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="prov.name" />
+            <Text class="text-[11px] text-slate-500 dark:text-white/60" :text="`${prov.connectedCount} account(s) · ${prov.share}%`" />
+          </View>
+          <View class="flex-col items-end">
+            <Text class="font-mono font-semibold tabular-nums text-[14px] text-slate-900 dark:text-white" :text="prov.tokens" />
+            <Text class="font-mono tabular-nums text-[12px] text-slate-600 dark:text-white/65" :text="prov.cost" />
+          </View>
+        </View>
+      </View>
+
+      {{-- Empty State --}}
+      <View :if="!hasAccounts()" class="flex-col gap-3 p-5 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-bold text-[17px] text-slate-900 dark:text-white">Connect team AI accounts</Text>
+        <Text class="text-[13px] text-slate-600 dark:text-white/70">Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini in Settings so everyone's usage streams live.</Text>
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="openRoute('/settings')">
+          <Text class="font-semibold text-[15px] text-white">Open AI Account Settings</Text>
+        </Pressable>
+      </View>
+
+      {{-- Ranked Team Standings --}}
+      <View class="flex-col gap-2.5">
+        <Text class="px-1 font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Standings</Text>
+        <View :for="m in members()" class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <View class="flex-row items-center justify-between">
+            <View class="flex-row gap-2.5 items-center">
+              <Text class="font-bold font-mono text-[#FF9F0A] text-[16px]" :text="`#${m.rank}`" />
+              <View class="flex-col">
+                <Text class="font-semibold text-[16px] text-slate-900 dark:text-white" :text="`${m.name}${m.active ? ' ●' : ''}`" />
+                <Text class="text-[12px] text-slate-500 dark:text-white/60" :text="`${m.role} · ${m.model}`" />
+              </View>
+            </View>
+            <Text class="font-mono font-semibold tabular-nums text-[15px] text-slate-900 dark:text-white" :text="`${m.tokens24h}`" />
+          </View>
+          <View class="flex-row items-center justify-between pt-1 border-black/10 border-t dark:border-white/10">
+            <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`24h ${m.tokens24h} (${m.cost24h})`" />
+            <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`7d ${m.tokens7d}`" />
+            <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`30d ${m.tokens30d}`" />
+          </View>
+        </View>
+      </View>
+    </View>
+  </ScrollView>
+</SafeAreaView>

@@ -7,8 +7,8 @@ export default {
   macos: {
     appName: 'Stacks Dashboard',
     bundleId: 'com.stacksjs.dashboard',
-    teamId: env.APPLE_TEAM_ID || '',
-    version: env.MACOS_APP_VERSION || '0.1.0',
+    teamId: env.APPLE_TEAM_ID || undefined,
+    version: env.MACOS_APP_VERSION || '1.0.0',
     buildNumber: env.APPLE_BUILD_NUMBER || '1',
     minimumSystemVersion: '13.0',
     category: 'public.app-category.developer-tools',

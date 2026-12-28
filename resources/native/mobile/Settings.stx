@@ -1,0 +1,333 @@
+{{-- Settings.stx: Native iOS Settings, Team Members, AI Account Connections & Apple TV Pairing. --}}
+<script client>
+interface MobileAiAccount {
+  id: number
+  memberId: number
+  provider: string
+  connectionMode: 'cloud_api' | 'local_cli'
+  label: string
+  secretHint: string
+  lastSyncStatus: 'pending' | 'ok' | 'error'
+  lastError: string | null
+}
+
+interface MobileTeamMember {
+  id: number
+  name: string
+  githubHandle: string
+  role: string
+  accounts: MobileAiAccount[]
+}
+
+const members = state<MobileTeamMember[]>([])
+const accounts = state<MobileAiAccount[]>([])
+const selectedMemberId = state(1)
+
+const newMemberName = state('')
+const newMemberGithub = state('')
+
+const aiProvider = state<'claude' | 'codex' | 'gemini'>('claude')
+const aiMode = state<'cloud_api' | 'local_cli'>('cloud_api')
+const aiLabel = state('')
+const aiSecret = state('')
+const syncCommand = state('')
+const tvCode = state('')
+const boardTheme = state<'auto' | 'dark' | 'light' | 'device'>('auto')
+const notice = state('')
+const noticeIsError = state(false)
+
+const memberAccounts = derived(() => accounts().filter(a => a.memberId === selectedMemberId()))
+
+function extractText(ev: unknown): string {
+  if (typeof ev === 'string') return ev
+  const obj = ev as Record<string, any> | null
+  return String(obj?.nativeEvent?.text ?? obj?.target?.value ?? '')
+}
+
+function showNotice(msg: string, isErr = false): void {
+  notice.set(msg)
+  noticeIsError.set(isErr)
+}
+
+function openRoute(path: string): void {
+  const c = (globalThis as any).craft
+  c?.haptics?.selection?.()
+  if (c?.navigation?.open) c.navigation.open(path)
+  else c?.navigation?.push?.(path === '/leaderboard' ? 'Leaderboard' : 'Main')
+}
+
+async function loadData(): Promise<void> {
+  try {
+    const [mRes, aRes] = await Promise.all([
+      fetch('/api/team-members', { cache: 'no-store' }),
+      fetch('/api/ai-accounts', { cache: 'no-store' }),
+    ])
+    if (mRes.ok) {
+      const mData = await mRes.json() as { members: MobileTeamMember[] }
+      members.set(mData.members ?? [])
+      if (mData.members.length > 0 && !mData.members.some(m => m.id === selectedMemberId())) {
+        selectedMemberId.set(mData.members[0]!.id)
+      }
+    }
+    if (aRes.ok) {
+      const aData = await aRes.json() as { accounts: MobileAiAccount[] }
+      accounts.set(aData.accounts ?? [])
+    }
+  }
+  catch {
+    showNotice('Could not reach Dashboard API.', true)
+  }
+}
+
+async function addMember(): Promise<void> {
+  const name = newMemberName().trim()
+  if (!name) {
+    showNotice('Member name is required.', true)
+    return
+  }
+  const res = await fetch('/api/team-members', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, githubHandle: newMemberGithub().trim() }),
+  })
+  const data = await res.json() as { ok?: boolean; member?: MobileTeamMember; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Could not add team member.', true)
+    return
+  }
+  newMemberName.set('')
+  newMemberGithub.set('')
+  await loadData()
+  if (data.member?.id) selectedMemberId.set(data.member.id)
+  showNotice(`Added ${data.member?.name ?? name}.`)
+}
+
+async function connectAccount(): Promise<void> {
+  syncCommand.set('')
+  const res = await fetch('/api/ai-accounts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      memberId: selectedMemberId(),
+      provider: aiProvider(),
+      connectionMode: aiMode(),
+      label: aiLabel().trim() || undefined,
+      secret: aiMode() === 'cloud_api' ? aiSecret().trim() : undefined,
+    }),
+  })
+  const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Could not connect AI account.', true)
+    return
+  }
+  aiLabel.set('')
+  aiSecret.set('')
+  if (data.syncCommand && aiMode() === 'local_cli') {
+    syncCommand.set(data.syncCommand)
+  }
+  await loadData()
+  showNotice(`Connected ${aiProvider().toUpperCase()} account.`)
+}
+
+async function testAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; message?: string; error?: string }
+  await loadData()
+  showNotice(data.message || data.error || 'Test finished.', !data.ok)
+}
+
+async function syncAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/sync`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; inserted?: number; error?: string }
+  await loadData()
+  showNotice(data.ok ? (data.error || `Synced ${data.inserted ?? 0} bucket(s).`) : (data.error || 'Sync failed.'), !data.ok)
+}
+
+async function rotateToken(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/rotate-token`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
+  if (data.ok && data.syncCommand) {
+    syncCommand.set(data.syncCommand)
+    showNotice('Fresh CLI sync command generated below.')
+  }
+  else {
+    showNotice(data.error || 'Could not rotate token.', true)
+  }
+}
+
+async function disconnectAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}`, { method: 'DELETE' })
+  if (res.ok) {
+    await loadData()
+    showNotice('Account disconnected.')
+  }
+}
+
+async function copySyncCommand(): Promise<void> {
+  const cmd = syncCommand()
+  if (!cmd) return
+  try {
+    const c = (globalThis as any).craft
+    if (c?.clipboard?.writeText) await c.clipboard.writeText(cmd)
+    else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) await navigator.clipboard.writeText(cmd)
+    showNotice('Sync command copied.')
+  }
+  catch {
+    showNotice('Copy the sync command above.')
+  }
+}
+
+async function saveTheme(mode: 'auto' | 'dark' | 'light' | 'device'): Promise<void> {
+  boardTheme.set(mode)
+  const res = await fetch('/api/boards/studio', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme: mode }),
+  })
+  showNotice(res.ok ? `Board theme set to ${mode}.` : 'Could not update board theme.', !res.ok)
+}
+
+async function confirmTv(): Promise<void> {
+  const code = tvCode().trim().toUpperCase()
+  if (!code) return
+  const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardSlug: 'studio' }),
+  })
+  const data = await res.json() as { ok?: boolean; error?: string }
+  showNotice(data.ok ? 'Apple TV paired to Studio Wallboard!' : (data.error || 'Pairing failed.'), !data.ok)
+}
+
+onMount(() => {
+  void loadData()
+})
+</script>
+
+<SafeAreaView class="flex-1 bg-[#F3F5F8] dark:bg-[#07090F]" testID="mobile-settings">
+  <ScrollView class="flex-1">
+    <View class="flex-col gap-4 p-4 pb-10">
+      <View class="flex-row items-center justify-between">
+        <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-white/85 dark:bg-white/10 border border-black/10 rounded-xl dark:border-white/15" @click="openRoute('/')">
+          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white">← Board</Text>
+        </Pressable>
+        <Text class="font-bold text-[18px] text-slate-900 dark:text-white">Settings</Text>
+        <Pressable class="items-center justify-center px-3.5 min-h-[44px] bg-white/85 dark:bg-white/10 border border-black/10 rounded-xl dark:border-white/15" @click="openRoute('/leaderboard')">
+          <Text class="font-semibold text-[#0A84FF] text-[14px]">Ranks</Text>
+        </Pressable>
+      </View>
+
+      <Text :if="notice()" :class="noticeIsError() ? 'px-3.5 py-2.5 rounded-xl bg-[#FF453A]/15 text-[#FF453A] text-[13px]' : 'px-3.5 py-2.5 rounded-xl bg-[#30D158]/15 text-[#30D158] text-[13px]'" :text="notice()" />
+
+      {{-- Team Members --}}
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Members</Text>
+        <View class="flex-row flex-wrap gap-2">
+          <Pressable
+            :for="m in members()"
+            :class="selectedMemberId() === m.id ? 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-[#0A84FF]' : 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'"
+            @click="selectedMemberId.set(m.id)"
+          >
+            <Text :class="selectedMemberId() === m.id ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/85'" :text="`${m.name} (${m.accounts.length})`" />
+          </Pressable>
+        </View>
+        <TextInput :value="newMemberName()" @input="newMemberName.set(extractText($event))" placeholder="New member name" testID="mobile-member-name" />
+        <TextInput :value="newMemberGithub()" @input="newMemberGithub.set(extractText($event))" placeholder="GitHub handle (optional)" testID="mobile-member-github" />
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#30D158] rounded-xl" @click="addMember()">
+          <Text class="font-semibold text-[15px] text-black">Add Team Member</Text>
+        </Pressable>
+      </View>
+
+      {{-- Connect AI Accounts --}}
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Connect Team AI Account</Text>
+        <View class="flex-row gap-2">
+          <Pressable :class="aiProvider() === 'claude' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('claude')">
+            <Text :class="aiProvider() === 'claude' ? 'text-[13px] font-semibold text-white' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">Claude</Text>
+          </Pressable>
+          <Pressable :class="aiProvider() === 'codex' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#FF9F0A]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('codex')">
+            <Text :class="aiProvider() === 'codex' ? 'text-[13px] font-semibold text-black' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">Codex</Text>
+          </Pressable>
+          <Pressable :class="aiProvider() === 'gemini' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#30D158]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('gemini')">
+            <Text :class="aiProvider() === 'gemini' ? 'text-[13px] font-semibold text-black' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">Gemini</Text>
+          </Pressable>
+        </View>
+
+        <View class="flex-row gap-2">
+          <Pressable :class="aiMode() === 'cloud_api' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-slate-900 dark:bg-white' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiMode.set('cloud_api')">
+            <Text :class="aiMode() === 'cloud_api' ? 'text-[13px] font-semibold text-white dark:text-black' : 'text-[13px] font-medium text-slate-700 dark:text-white/80'">Cloud Admin API</Text>
+          </Pressable>
+          <Pressable :class="aiMode() === 'local_cli' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-slate-900 dark:bg-white' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiMode.set('local_cli')">
+            <Text :class="aiMode() === 'local_cli' ? 'text-[13px] font-semibold text-white dark:text-black' : 'text-[13px] font-medium text-slate-700 dark:text-white/80'">Local CLI Sync</Text>
+          </Pressable>
+        </View>
+
+        <TextInput :value="aiLabel()" @input="aiLabel.set(extractText($event))" placeholder="Account label (optional)" testID="mobile-ai-label" />
+        <TextInput :if="aiMode() === 'cloud_api'" :value="aiSecret()" @input="aiSecret.set(extractText($event))" placeholder="API Key / OAuth Token (AES-256-GCM)" secureTextEntry="true" testID="mobile-ai-secret" />
+        <Text :if="aiMode() === 'local_cli'" class="text-[12px] text-slate-600 dark:text-white/65">Generates a one-line workstation sync command. Aggregate token counts only — never prompt contents.</Text>
+
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="connectAccount()" testID="mobile-connect-ai">
+          <Text class="font-semibold text-[15px] text-white">Connect Account</Text>
+        </Pressable>
+      </View>
+
+      {{-- One-Line Local CLI Sync Command --}}
+      <View :if="syncCommand()" class="flex-col gap-2.5 p-4 bg-[#30D158]/15 border border-[#30D158]/40 rounded-3xl" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[12px] uppercase">One-Line Local CLI Sync Command</Text>
+        <Text class="font-mono text-[12px] text-slate-900 dark:text-white" :text="syncCommand()" />
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#30D158] rounded-xl" @click="copySyncCommand()">
+          <Text class="font-semibold text-[14px] text-black">Copy Sync Command</Text>
+        </Pressable>
+      </View>
+
+      {{-- Connected Accounts --}}
+      <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Connected Accounts</Text>
+        <Text :if="memberAccounts().length === 0" class="text-[13px] text-slate-500 dark:text-white/60">No AI accounts connected for this member yet.</Text>
+        <View :for="acct in memberAccounts()" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
+          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()}`" />
+          <Text class="font-mono text-[12px] text-slate-600 dark:text-white/65" :text="`${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'} · ${acct.lastSyncStatus}${acct.secretHint ? ` · ${acct.secretHint}` : ''}`" />
+          <Text :if="acct.lastError" class="text-[#FF453A] text-[12px]" :text="acct.lastError" />
+          <View class="flex-row gap-2">
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-black/10 dark:bg-white/15 rounded-xl" @click="testAccount(acct.id)">
+              <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">Test</Text>
+            </Pressable>
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#0A84FF]/80 rounded-xl" @click="syncAccount(acct.id)">
+              <Text class="font-semibold text-[13px] text-white">Sync</Text>
+            </Pressable>
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-black/10 dark:bg-white/15 rounded-xl" @click="rotateToken(acct.id)">
+              <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">CLI</Text>
+            </Pressable>
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#FF453A]/20 rounded-xl" @click="disconnectAccount(acct.id)">
+              <Text class="font-semibold text-[#FF453A] text-[13px]">Remove</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {{-- Board Theme & Apple TV Pairing --}}
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Wallboard Theme</Text>
+        <View class="flex-row gap-2">
+          <Pressable :class="boardTheme() === 'auto' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="saveTheme('auto')">
+            <Text :class="boardTheme() === 'auto' ? 'text-[13px] font-semibold text-white' : 'text-[13px] text-slate-800 dark:text-white/80'">Auto</Text>
+          </Pressable>
+          <Pressable :class="boardTheme() === 'dark' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="saveTheme('dark')">
+            <Text :class="boardTheme() === 'dark' ? 'text-[13px] font-semibold text-white' : 'text-[13px] text-slate-800 dark:text-white/80'">Dark</Text>
+          </Pressable>
+          <Pressable :class="boardTheme() === 'light' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="saveTheme('light')">
+            <Text :class="boardTheme() === 'light' ? 'text-[13px] font-semibold text-white' : 'text-[13px] text-slate-800 dark:text-white/80'">Light</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Pair Apple TV (6-Char Code)</Text>
+        <TextInput :value="tvCode()" @input="tvCode.set(extractText($event))" placeholder="ABCD12" testID="mobile-tv-code" />
+        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#30D158] rounded-xl" @click="confirmTv()">
+          <Text class="font-semibold text-[15px] text-black">Confirm Apple TV Pairing</Text>
+        </Pressable>
+      </View>
+    </View>
+  </ScrollView>
+</SafeAreaView>
