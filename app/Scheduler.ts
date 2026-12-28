@@ -4,17 +4,14 @@ import { schedule } from '@stacksjs/scheduler'
 /**
  * **Scheduler**
  *
- * Define your scheduled tasks here. Jobs, actions, and shell commands
- * can all be scheduled with a fluent, expressive API.
+ * Scheduled tasks for Stacks Dashboard. Runs the daily Slack/Discord Team AI
+ * Leaderboard digest at 09:00 UTC (no-op unless `digest-webhook` is configured
+ * in `/settings`).
  *
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function (): void {
-  // Run a custom action every five minutes
-  // schedule.action('CleanupTempFiles').everyFiveMinutes()
-
-  // Run a shell command daily at midnight
-  // schedule.command('echo "Daily maintenance complete"').daily()
+  schedule.command('bun app/Dashboard/AiDigest.ts --window 24h').dailyAt('09:00')
 }
 
 process.on('SIGINT', () => {

@@ -34,6 +34,7 @@
     "ai:sync:status": "bun app/Desktop/SyncAiUsage.ts --status",
     "ai:sync:doctor": "bun app/Desktop/SyncAiUsage.ts --doctor",
     "ai:sync:install": "bun app/Desktop/SyncAiUsage.ts --install-agent",
+    "ai:digest": "bun app/Dashboard/AiDigest.ts",
     "make:tile": "bun app/Commands/MakeTileCommand.ts",
     "prod": "./buddy build",
     "deploy": "./buddy deploy",
