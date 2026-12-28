@@ -13,6 +13,7 @@
       },
       "devDependencies": {
         "@actions/expressions": "0.3.61",
+        "@iconify-json/lucide": "^1.2.170",
         "@stacksjs/components": "0.2.1030",
         "better-dx": "^0.2.42",
         "bun-plugin-stx": "0.2.1030",
@@ -45,6 +46,8 @@
     "@iconify-json/f7": ["@iconify-json/f7@1.2.2", "https://registry.pantry.dev/npm/@iconify-json/f7/-/f7-1.2.2.tgz", { "dependencies": { "@iconify/types": "*" } }, "sha512-7+RhvnncD+LRu0smuHOun4emOUu48XUGG6G0tYYbrXS7n4Io2xntx6nxa09/iI41t9hnH2oHHU3Dg7Ee60Ovow=="],
 
     "@iconify-json/hugeicons": ["@iconify-json/hugeicons@1.2.36", "https://registry.pantry.dev/npm/@iconify-json/hugeicons/-/hugeicons-1.2.36.tgz", { "dependencies": { "@iconify/types": "*" } }, "sha512-AN5LVEmU7X/ynnA+HItRZq+YtFLtbjeFezRI3cPwpAuHerzi5WhwaH7ChoXakJqVLL/CvorDWl9rUFJBSG4nEA=="],
+
+    "@iconify-json/lucide": ["@iconify-json/lucide@1.2.170", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-IgddReMgIS5/i16aP+ZEgSMHIbP4Vdzl3QBLuCygEykxo5fgz4xW/t/0Rf/Ny76vOSkkSM3DG3Un+tSXw+EVgQ=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "https://registry.pantry.dev/npm/@iconify/types/-/types-2.0.0.tgz", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 
@@ -130,7 +133,7 @@
 
     "@stacksjs/dns": ["@stacksjs/dns@0.75.832", "https://pantry.dev/packages/%40stacksjs%2Fdns/0.75.832/tarball", { "dependencies": { "@stacksjs/action-runner": "0.75.832", "@stacksjs/config": "0.75.832", "@stacksjs/dnsx": "^0.2.3", "@stacksjs/enums": "0.75.832", "@stacksjs/error-handling": "0.75.832", "@stacksjs/logging": "0.75.832", "@stacksjs/path": "0.75.832", "@stacksjs/storage": "0.75.832", "@stacksjs/ts-cloud": "^0.16.174" } }, "sha512-8S5ywMzXnU9dZIVvqfW7hvFxsDlzC50vA/KpdyzrV24eZ8Rtf2Fje2X+BAq3isHEuv6VWDTqtoAG4/MaMeIVcA=="],
 
-    "@stacksjs/dnsx": ["@stacksjs/dnsx@0.2.3", "https://registry.pantry.dev/npm/@stacksjs/dnsx/-/dnsx-0.2.3.tgz", { "hasInstallScript": true, "bin": { "dnsx": "./dist/bin/cli.js" } }, "sha512-KoubPLapgNSEOoTJNEL3BV1WIhSHz70Kzyf2i2EM9ZViaNOeHrUOIwG8qRX9D+L/5Njh45LmAG+vwkaJalD1ng=="],
+    "@stacksjs/dnsx": ["@stacksjs/dnsx@0.2.3", "https://registry.pantry.dev/npm/@stacksjs/dnsx/-/dnsx-0.2.3.tgz", { "bin": { "dnsx": "./dist/bin/cli.js" } }, "sha512-KoubPLapgNSEOoTJNEL3BV1WIhSHz70Kzyf2i2EM9ZViaNOeHrUOIwG8qRX9D+L/5Njh45LmAG+vwkaJalD1ng=="],
 
     "@stacksjs/docs": ["@stacksjs/docs@0.75.832", "https://pantry.dev/packages/%40stacksjs%2Fdocs/0.75.832/tarball", { "dependencies": { "@stacksjs/bunpress": "^0.2.38", "@stacksjs/cli": "0.75.832", "@stacksjs/config": "0.75.832", "@stacksjs/orm": "0.75.832", "@stacksjs/path": "0.75.832", "@stacksjs/stx": "^0.2.1030", "@stacksjs/testing": "0.75.832", "@ts-videos/mp4": "^0.5.0", "craft-native": ">=0.0.505", "ts-videos": "^0.5.0" } }, "sha512-ixi1gVR0JLmi6CBFDXTQIOfcjrIgIFqm8Kl9bnG8Sv/TnvTYpWarfl01XoFlUUKqZ9hJDDvnrxszNBpb5Dnqog=="],
 
@@ -382,7 +385,7 @@
 
     "better-dx": ["better-dx@0.2.47", "https://registry.pantry.dev/npm/better-dx/-/better-dx-0.2.47.tgz", { "dependencies": { "@dtsx/bun": "^0.12.1", "@stacksjs/bumpx": "^0.2.35", "@stacksjs/bunpress": "^0.2.31", "@stacksjs/clapp": "^0.2.17", "@stacksjs/clarity": "^0.3.33", "@stacksjs/gitlint": "^0.1.9", "@stacksjs/logsmith": "^0.2.16", "@types/bun": "^1.4.4", "bun-git-hooks": "^0.3.3", "bunfig": "^0.15.21", "pickier": "^0.1.102", "ts-error-handling": "^0.1.4", "typescript": "7.1.0-dev.20261011.1" } }, "sha512-MZe0aun9BdZjeI3YOSVGi8xQfpSTbHpNbIjEPtYA37U01KPlvnzP2//bfFjqzjeg8aSOl3RD8Vi2/fZHlImRFg=="],
 
-    "bun-git-hooks": ["bun-git-hooks@0.3.3", "https://registry.pantry.dev/npm/bun-git-hooks/-/bun-git-hooks-0.3.3.tgz", { "hasInstallScript": true, "bin": { "git-hooks": "./dist/bin/cli.js", "bun-git-hooks": "./dist/bin/cli.js" } }, "sha512-kcg8teRh/cMs8uZyt/+A/bBuJnmc6EvjnBJ12pWEJ61L9z3uSuqm0mvjrYX4Iu7SZPAwpvAK5fFKmqevS4WBkA=="],
+    "bun-git-hooks": ["bun-git-hooks@0.3.3", "https://registry.pantry.dev/npm/bun-git-hooks/-/bun-git-hooks-0.3.3.tgz", { "bin": { "git-hooks": "./dist/bin/cli.js", "bun-git-hooks": "./dist/bin/cli.js" } }, "sha512-kcg8teRh/cMs8uZyt/+A/bBuJnmc6EvjnBJ12pWEJ61L9z3uSuqm0mvjrYX4Iu7SZPAwpvAK5fFKmqevS4WBkA=="],
 
     "bun-plugin-auto-imports": ["bun-plugin-auto-imports@0.4.6", "https://registry.pantry.dev/npm/bun-plugin-auto-imports/-/bun-plugin-auto-imports-0.4.6.tgz", {}, "sha512-cdLjo1qvayLHNs44loIsCmFhDmMgRwiVlhM053vJQc4wKEyK+HlcgyBPhvXf5sUdjgf4zK5ZRFHyUPxXmlsgrQ=="],
 

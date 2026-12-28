@@ -29,6 +29,10 @@
     "build:android": "./buddy build:android",
     "build:tvos": "./buddy build:tvos",
     "ai:sync": "bun app/Desktop/SyncAiUsage.ts",
+    "ai:sync:all": "bun app/Desktop/SyncAiUsage.ts --all",
+    "ai:sync:watch": "bun app/Desktop/SyncAiUsage.ts --all --watch",
+    "ai:sync:status": "bun app/Desktop/SyncAiUsage.ts --status",
+    "ai:sync:install": "bun app/Desktop/SyncAiUsage.ts --install-agent",
     "make:tile": "bun app/Commands/MakeTileCommand.ts",
     "prod": "./buddy build",
     "deploy": "./buddy deploy",
@@ -90,6 +94,7 @@
   },
   "devDependencies": {
     "@actions/expressions": "0.3.61",
+    "@iconify-json/lucide": "^1.2.170",
     "@stacksjs/components": "0.2.1030",
     "better-dx": "^0.2.42",
     "bun-plugin-stx": "0.2.1030"

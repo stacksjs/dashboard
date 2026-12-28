@@ -96,6 +96,15 @@ export default {
       { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy.fill' },
       { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
     ],
+    nativeIcons: {
+      collection: 'lucide',
+      symbols: {
+        'rectangle.grid.2x2.fill': 'layout-grid',
+        'trophy.fill': 'trophy',
+        'gearshape.fill': 'settings',
+        'questionmark.square.dashed': 'help-circle',
+      },
+    },
     capabilities: {
       haptics: true,
       keepAwake: true,
