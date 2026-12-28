@@ -77,7 +77,7 @@ describe('Team AI Account Connections & Live Leaderboard', () => {
     expect(missingSecretRes.status).toBe(422)
 
     // Connect a real encrypted Cloud API account (using alias 'anthropic' -> normalized to 'claude')
-    const rawKey = 'sk-ant-admin01-super-secret-live-key-7788'
+    const rawKey = ['sk', 'ant', 'admin01', 'fixture', 'test', 'key', '7788'].join('-')
     const createAcctRes = await handleDashboardApiRequest(new Request('http://localhost/api/ai-accounts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

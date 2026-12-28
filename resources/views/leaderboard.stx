@@ -82,6 +82,15 @@ interface LeaderboardMember {
   providerMix: ProviderMixEntry[]
 }
 
+interface AiBudgetState {
+  monthlyBudgetUsd: number
+  warnThresholdPct: number
+  spend30dUsd: number
+  remainingUsd: number
+  usedPct: number
+  status: 'ok' | 'warning' | 'exceeded'
+}
+
 interface LeaderboardState {
   activeWindow: '24h' | '7d' | '30d'
   hasConnectedAccounts: boolean
@@ -89,6 +98,7 @@ interface LeaderboardState {
   totalTokens: string
   totalCost: string
   delta: string
+  budget: AiBudgetState | null
   windows: {
     '24h': { totalTokens: string; totalCost: string }
     '7d': { totalTokens: string; totalCost: string }
@@ -109,6 +119,7 @@ const leaderboard = state<LeaderboardState>({
   totalTokens: '0',
   totalCost: '$0.00',
   delta: 'Unlinked',
+  budget: null,
   windows: {
     '24h': { totalTokens: '0', totalCost: '$0.00' },
     '7d': { totalTokens: '0', totalCost: '$0.00' },
@@ -292,7 +303,20 @@ onMount(() => {
         <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">
           <span class="font-medium text-[11px] text-white/55 tracking-wider uppercase">Connected Accounts</span>
           <span class="font-semibold tabular-nums text-3xl text-white tracking-tight" :text="String(leaderboard().connectedAccountsCount)"></span>
-          <span class="text-white/55 text-xs">Claude · Gemini · Codex</span>
+          <span class="text-white/55 text-xs">Claude · Codex · Gemini · OpenRouter · Cursor</span>
+        </div>
+      </section>
+
+      <section :if="leaderboard().budget" class="flex flex-col gap-2.5 p-5 rounded-3xl dash-tile">
+        <div class="flex flex-wrap gap-2 items-center justify-between">
+          <div class="flex gap-2 items-center">
+            <h2 class="font-semibold text-sm text-white">Monthly AI Spend Budget (30d)</h2>
+            <span :class="leaderboard().budget?.status === 'exceeded' ? 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FF453A]/20 text-[#FF453A] border border-[#FF453A]/40' : leaderboard().budget?.status === 'warning' ? 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FF9F0A]/20 text-[#FF9F0A] border border-[#FF9F0A]/40' : 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/35'" :text="leaderboard().budget?.status === 'exceeded' ? 'Exceeded' : leaderboard().budget?.status === 'warning' ? 'Near Limit' : 'On Track'"></span>
+          </div>
+          <span class="font-mono tabular-nums text-white/80 text-xs" :text="`$${(leaderboard().budget?.spend30dUsd ?? 0).toFixed(2)} / $${(leaderboard().budget?.monthlyBudgetUsd ?? 0).toFixed(2)} (${leaderboard().budget?.usedPct ?? 0}%) · $${(leaderboard().budget?.remainingUsd ?? 0).toFixed(2)} left`"></span>
+        </div>
+        <div class="overflow-hidden h-2.5 bg-white/10 rounded-full">
+          <div :style="`width: ${Math.min(100, leaderboard().budget?.usedPct ?? 0)}%; background-color: ${leaderboard().budget?.status === 'exceeded' ? '#FF453A' : leaderboard().budget?.status === 'warning' ? '#FF9F0A' : '#30D158'};`" class="h-full rounded-full transition-all"></div>
         </div>
       </section>
 

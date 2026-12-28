@@ -170,6 +170,9 @@ async function refreshNow(): Promise<void> {
   try {
     await dashboardApiFetch(`/api/boards/${currentSlug()}/refresh`, { method: 'POST' })
     lastUpdated.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+    if (!editorOpen() && !pairModalOpen()) {
+      navigate(`/?board=${encodeURIComponent(currentSlug())}`)
+    }
   }
   catch {}
 }
@@ -190,10 +193,31 @@ async function confirmPair(): Promise<void> {
 onMount(() => {
   const es = new EventSource(`/api/boards/${currentSlug()}/stream`)
   es.onopen = () => connectionStatus.set('connected')
+  let pendingReload: ReturnType<typeof setTimeout> | null = null
+  const scheduleBoardReload = () => {
+    if (pendingReload || editorOpen() || pairModalOpen()) return
+    pendingReload = setTimeout(() => {
+      pendingReload = null
+      if (!editorOpen() && !pairModalOpen()) {
+        navigate(`/?board=${encodeURIComponent(currentSlug())}`)
+      }
+    }, 600)
+  }
   const markUpdated = () => {
     lastUpdated.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
   }
-  es.addEventListener('tile.updated', markUpdated)
+  es.addEventListener('tile.updated', (ev: MessageEvent) => {
+    markUpdated()
+    try {
+      const parsed = JSON.parse(String(ev.data)) as { tileKey?: string }
+      if (parsed.tileKey && parsed.tileKey !== 'ai-tokens') scheduleBoardReload()
+    }
+    catch {}
+  })
+  es.addEventListener('board.updated', () => {
+    markUpdated()
+    scheduleBoardReload()
+  })
   es.addEventListener('leaderboard.updated', markUpdated)
   es.onerror = () => connectionStatus.set('reconnecting')
 
@@ -209,6 +233,7 @@ onMount(() => {
 
   return () => {
     es.close()
+    if (pendingReload) clearTimeout(pendingReload)
     if (rotTimer) clearInterval(rotTimer)
   }
 })

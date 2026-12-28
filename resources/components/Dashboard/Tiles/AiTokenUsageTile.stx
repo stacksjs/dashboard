@@ -44,7 +44,9 @@ interface TileProvider {
   name: string
   share: number
   tokens: string
+  tokensRaw?: number
   color: string
+  connectedCount?: number
 }
 
 const hasConnectedAccounts = state<boolean>({{ initialHasAccounts }})
@@ -57,6 +59,10 @@ const members = state<TileMember[]>({{ initialMembers }})
 const models = state<TileProvider[]>({{ initialModels }})
 
 const hasAnyShare = derived(() => models().some(m => Number(m.share) > 0))
+const visibleModels = derived(() => {
+  const core = new Set(['claude', 'codex', 'gemini'])
+  return models().filter(m => core.has(m.provider) || Number(m.tokensRaw ?? 0) > 0 || Number(m.connectedCount ?? 0) > 0)
+})
 
 function applyLeaderboardPayload(payload: Record<string, any>): void {
   if (!payload || typeof payload !== 'object') return
@@ -114,8 +120,8 @@ onMount(() => {
       <View :for="mod in models()" :if="mod.share > 0" :style="`width: ${mod.share}%; background-color: ${mod.color};`" class="h-full rounded-full" />
       <View :if="!hasAnyShare()" class="flex-1 h-full bg-white/15 rounded-full" />
     </View>
-    <View class="flex flex-row gap-2 items-center justify-between">
-      <View :for="mod in models()" class="flex flex-row gap-1 items-center min-w-0">
+    <View class="flex flex-row flex-wrap gap-x-2.5 gap-y-1 items-center justify-between">
+      <View :for="mod in visibleModels()" class="flex flex-row gap-1 items-center min-w-0">
         <View :style="`width: 6px; height: 6px; border-radius: 9999px; background-color: ${mod.color};`" />
         <Text class="text-[10px] text-white/65 truncate tvos:text-xs" :text="mod.name" />
         <Text class="font-mono tabular-nums text-[10px] text-white tvos:text-xs" :text="mod.tokens" />
@@ -146,7 +152,7 @@ onMount(() => {
   <View :if="!hasConnectedAccounts()" class="flex flex-row gap-2 items-center justify-between px-3 py-2 rounded-2xl dash-well">
     <View class="flex flex-col min-w-0">
       <Text class="font-medium text-white text-xs truncate">Connect team AI accounts to start the leaderboard</Text>
-      <Text class="text-[10px] text-white/55 truncate">Supports Claude, Codex / ChatGPT, and Antigravity / Gemini</Text>
+      <Text class="text-[10px] text-white/55 truncate">Supports Claude, Codex, Antigravity, OpenRouter &amp; Cursor</Text>
     </View>
     <a href="/settings" class="shrink-0 px-2.5 py-1 font-semibold text-[10px] text-black whitespace-nowrap bg-white hover:bg-white/90 rounded-full transition">Setup</a>
   </View>

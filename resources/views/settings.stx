@@ -106,6 +106,21 @@ const newMemberGithub = state('')
 const newMemberRole = state('Core Engineer')
 const newMemberAvatar = state('')
 
+// Edit Selected Team Member form
+const showEditMember = state(false)
+const editMemberName = state('')
+const editMemberGithub = state('')
+const editMemberRole = state('')
+
+// Monthly Team AI Spend Budget (30d)
+const budgetMonthlyUsd = state('')
+const budgetWarnPct = state(80)
+const budgetIntegrationId = state<number | null>(null)
+
+const selectedMember = derived(() =>
+  teamMembers().find(m => m.id === selectedMemberId()) ?? null,
+)
+
 const selectedMemberAccounts = derived(() =>
   aiAccounts().filter(a => a.memberId === selectedMemberId()),
 )
@@ -207,7 +222,19 @@ async function loadTeamAndAccounts(): Promise<void> {
     }
     if (iRes.ok) {
       const iData = await iRes.json() as { integrations: SavedIntegrationItem[] }
-      savedIntegrations.set(iData.integrations ?? [])
+      const list = iData.integrations ?? []
+      savedIntegrations.set(list)
+      const budgetItem = list.find(i => i.provider === 'ai-budget')
+      if (budgetItem) {
+        budgetIntegrationId.set(budgetItem.id)
+        const limit = Number(budgetItem.config?.monthlyBudgetUsd ?? 0)
+        const warn = Number(budgetItem.config?.warnThresholdPct ?? 80)
+        budgetMonthlyUsd.set(limit > 0 ? String(limit) : '')
+        budgetWarnPct.set(Number.isFinite(warn) && warn >= 1 && warn <= 100 ? Math.round(warn) : 80)
+      }
+      else {
+        budgetIntegrationId.set(null)
+      }
     }
   }
   catch {}
@@ -313,6 +340,119 @@ async function addTeamMember(): Promise<void> {
   await loadTeamAndAccounts()
   if (data.member?.id) selectedMemberId.set(data.member.id)
   setStatus(`Added ${data.member?.name ?? name} to the team.`)
+}
+
+function selectMember(m: TeamMemberItem): void {
+  selectedMemberId.set(m.id)
+  if (showEditMember()) {
+    editMemberName.set(m.name)
+    editMemberGithub.set(m.githubHandle || '')
+    editMemberRole.set(m.role || 'Engineer')
+  }
+}
+
+function openEditSelectedMember(): void {
+  if (showEditMember()) {
+    showEditMember.set(false)
+    return
+  }
+  const current = selectedMember()
+  if (!current) return
+  showAddMember.set(false)
+  editMemberName.set(current.name)
+  editMemberGithub.set(current.githubHandle || '')
+  editMemberRole.set(current.role || 'Engineer')
+  showEditMember.set(true)
+}
+
+async function saveEditedMember(): Promise<void> {
+  const current = selectedMember()
+  if (!current) return
+  const name = editMemberName().trim()
+  if (!name) {
+    setStatus('Member name is required.', true)
+    return
+  }
+  const res = await dashboardApiFetch(`/api/team-members/${current.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      githubHandle: editMemberGithub().trim(),
+      role: editMemberRole().trim() || 'Engineer',
+    }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; member?: TeamMemberItem; error?: string }
+  if (!res.ok || !data.ok) {
+    setStatus(data.error || 'Could not update team member.', true)
+    return
+  }
+  showEditMember.set(false)
+  await loadTeamAndAccounts()
+  setStatus(`Updated ${data.member?.name ?? name}.`)
+}
+
+async function deleteSelectedMember(): Promise<void> {
+  const current = selectedMember()
+  if (!current) return
+  if (teamMembers().length <= 1) {
+    setStatus('Keep at least one team member on the leaderboard.', true)
+    return
+  }
+  const res = await dashboardApiFetch(`/api/team-members/${current.id}`, { method: 'DELETE' })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok || !data.ok) {
+    setStatus(data.error || 'Could not remove team member.', true)
+    return
+  }
+  showEditMember.set(false)
+  await loadTeamAndAccounts()
+  setStatus(`Removed ${current.name} from the team.`)
+}
+
+async function saveMonthlyBudget(): Promise<void> {
+  setStatus('')
+  const usd = Number(budgetMonthlyUsd())
+  const warn = Math.round(Number(budgetWarnPct()) || 80)
+  if (!Number.isFinite(usd) || usd < 1 || usd > 1_000_000) {
+    setStatus('Monthly budget must be between $1 and $1,000,000.', true)
+    return
+  }
+  if (!Number.isFinite(warn) || warn < 1 || warn > 100) {
+    setStatus('Alert threshold must be between 1% and 100%.', true)
+    return
+  }
+  const res = await dashboardApiFetch('/api/integrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider: 'ai-budget',
+      label: 'Team Monthly AI Budget',
+      config: { monthlyBudgetUsd: usd, warnThresholdPct: warn },
+    }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok || !data.ok) {
+    setStatus(data.error || 'Could not save monthly AI budget.', true)
+    return
+  }
+  await loadTeamAndAccounts()
+  setStatus(`Saved $${usd.toFixed(0)}/mo team AI budget (alert at ${warn}%).`)
+}
+
+async function clearMonthlyBudget(): Promise<void> {
+  const id = budgetIntegrationId()
+  if (id === null) return
+  const res = await dashboardApiFetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  if (!res.ok) {
+    setStatus('Could not clear monthly AI budget.', true)
+    return
+  }
+  budgetIntegrationId.set(null)
+  budgetMonthlyUsd.set('')
+  budgetWarnPct.set(80)
+  await loadTeamAndAccounts()
+  setStatus('Monthly AI spend budget cleared.')
 }
 
 async function connectAiAccount(): Promise<void> {
@@ -548,11 +688,16 @@ onMount(() => {
         <div class="flex flex-wrap gap-3 items-start justify-between">
           <div class="flex flex-col gap-1">
             <h2 class="font-semibold text-lg text-white tracking-tight">Team AI Account Connections</h2>
-            <p class="text-white/65 text-xs">Connect Claude, Codex / ChatGPT, and Antigravity / Gemini per team member. Secrets are encrypted at rest with AES-256-GCM; local CLI collectors read aggregate token &amp; session counts only, never prompt contents.</p>
+            <p class="text-white/65 text-xs">Connect Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, and Cursor IDE per team member. Secrets are encrypted at rest with AES-256-GCM; local CLI collectors read aggregate token &amp; session counts only, never prompt contents.</p>
           </div>
-          <button type="button" @click="showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">
-            <span :text="showAddMember() ? 'Cancel' : '+ Add Team Member'"></span>
-          </button>
+          <div class="flex flex-wrap gap-2 items-center">
+            <button :if="selectedMember()" type="button" @click="openEditSelectedMember()" class="px-3.5 py-1.5 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">
+              <span :text="showEditMember() ? 'Close Edit' : 'Edit Member'"></span>
+            </button>
+            <button type="button" @click="showEditMember.set(false); showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">
+              <span :text="showAddMember() ? 'Cancel' : '+ Add Team Member'"></span>
+            </button>
+          </div>
         </div>
 
         {{-- Team Member Picker --}}
@@ -560,7 +705,7 @@ onMount(() => {
           <template :for="m in teamMembers()">
             <button
               type="button"
-              @click="selectedMemberId.set(m.id)"
+              @click="selectMember(m)"
               :class="selectedMemberId() === m.id ? 'flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-black font-semibold text-xs transition' : 'flex items-center gap-2 px-3.5 py-2 rounded-2xl dash-well text-white/85 hover:bg-white/15 font-medium text-xs transition'"
             >
               <img :if="m.avatarUrl" :src="m.avatarUrl" :alt="m.name" class="object-cover h-5 w-5 border border-black/15 rounded-full" />
@@ -568,6 +713,26 @@ onMount(() => {
               <span class="font-mono text-[10px] opacity-65" :text="`(${m.accounts.length})`"></span>
             </button>
           </template>
+        </div>
+
+        {{-- Inline Edit Selected Member Form --}}
+        <div :if="showEditMember() && selectedMember()" class="grid gap-3 grid-cols-1 sm:grid-cols-4 p-4 rounded-2xl dash-well">
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>Display Name</span>
+            <input x-model.trim="editMemberName" placeholder="Display name" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>GitHub Handle</span>
+            <input x-model.trim="editMemberGithub" placeholder="GitHub handle" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>Role</span>
+            <input x-model.trim="editMemberRole" placeholder="Core Engineer" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <div class="flex gap-2 items-end justify-end">
+            <button type="button" @click="saveEditedMember()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl transition">Update</button>
+            <button :if="teamMembers().length > 1" type="button" @click="deleteSelectedMember()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl transition">Remove</button>
+          </div>
         </div>
 
         {{-- Inline Add Member Form --}}
@@ -708,7 +873,7 @@ onMount(() => {
           </div>
 
           <div :if="selectedMemberAccounts().length === 0" class="p-4 text-center text-white/55 text-xs rounded-2xl dash-well">
-            No AI accounts connected for this team member yet. Choose Claude, Codex, or Gemini above to link one.
+            No AI accounts connected for this team member yet. Choose a provider above to link one.
           </div>
 
           <template :for="acct in selectedMemberAccounts()">
@@ -735,6 +900,26 @@ onMount(() => {
               </div>
             </div>
           </template>
+        </div>
+
+        {{-- Monthly Team AI Spend Budget (30d) --}}
+        <div class="flex flex-wrap gap-3 items-end justify-between p-4 rounded-2xl dash-well">
+          <div class="flex flex-col gap-0.5 min-w-[200px]">
+            <span class="font-semibold text-sm text-white">Monthly Team AI Spend Budget (30d)</span>
+            <span class="text-[11px] text-white/60">Tracks 30-day team AI spend on <code class="font-mono text-white/85">/leaderboard</code> and adds <code class="font-mono text-white/85">[BUDGET WARNING]</code> / <code class="font-mono text-white/85">[BUDGET EXCEEDED]</code> alerts to Slack &amp; Discord digests.</span>
+          </div>
+          <div class="flex flex-wrap gap-2 items-end">
+            <label class="flex flex-col gap-1 text-[11px] text-white/65">
+              <span>Budget (USD / 30d)</span>
+              <input x-model.trim="budgetMonthlyUsd" type="number" min="1" max="1000000" step="10" placeholder="e.g. 500" class="px-3 py-1.5 w-32 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] text-white/65">
+              <span>Alert at (%)</span>
+              <input x-model.number="budgetWarnPct" type="number" min="1" max="100" placeholder="80" class="px-3 py-1.5 w-20 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            </label>
+            <button type="button" @click="saveMonthlyBudget()" class="px-3.5 py-2 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-xl transition">Save Budget</button>
+            <button :if="budgetIntegrationId() !== null" type="button" @click="clearMonthlyBudget()" class="px-3 py-2 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl transition">Clear</button>
+          </div>
         </div>
       </section>
 
