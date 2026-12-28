@@ -1,8 +1,26 @@
 import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import {
+  type AiConnectionMode,
+  type AiUsageBucket,
+  estimateAiCostUsd,
+  formatCompactTokens,
+  formatUsd,
+  getAiProvider,
+  listAiProviders,
+  normalizeAiProvider,
+} from './AiProviders'
 import { detectGridCollisions, parseGridPosition } from './GridPosition'
-import { encryptSecret, generatePairingCode, sha256Hex, verifyTokenHash } from './SecretCipher'
+import {
+  decryptSecret,
+  encryptSecret,
+  generateIngestToken,
+  generatePairingCode,
+  maskSecret,
+  sha256Hex,
+  verifyTokenHash,
+} from './SecretCipher'
 import { tileBus } from './TileBus'
 
 export interface BoardRecord {
@@ -50,6 +68,130 @@ export interface IntegrationRecord {
   enabled: boolean
   lastSyncedAt: string | null
   lastError: string | null
+}
+
+export interface TeamMemberRecord {
+  id: number
+  slug: string
+  name: string
+  githubHandle: string
+  avatarUrl: string
+  role: string
+  accentColor: string
+  isActive: boolean
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiAccountRecord {
+  id: number
+  memberId: number
+  memberName?: string
+  memberSlug?: string
+  memberAvatarUrl?: string
+  provider: string
+  connectionMode: AiConnectionMode
+  label: string
+  externalAccountId: string
+  config: Record<string, unknown>
+  hasSecret: boolean
+  secretHint: string
+  hasIngestToken: boolean
+  enabled: boolean
+  lastSyncedAt: string | null
+  lastSyncStatus: 'pending' | 'ok' | 'error'
+  lastError: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiUsageSnapshotInput {
+  bucketStart: string
+  bucketEnd?: string
+  windowKind?: 'hourly' | 'daily' | 'session'
+  source?: AiConnectionMode
+  model?: string
+  inputTokens: number
+  outputTokens: number
+  cachedTokens?: number
+  totalTokens?: number
+  estimatedCostUsd?: number
+  requestCount?: number
+  sessionCount?: number
+}
+
+export interface AiProviderBreakdown {
+  provider: string
+  name: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  share: number
+  color: string
+  connectedCount: number
+}
+
+export interface AiLeaderboardMember {
+  rank: number
+  id: number
+  slug: string
+  name: string
+  githubHandle: string
+  avatar: string
+  role: string
+  color: string
+  active: boolean
+  connectedProviders: string[]
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  tokens24h: string
+  tokens24hRaw: number
+  cost24h: string
+  cost24hUsd: number
+  tokens7d: string
+  tokens7dRaw: number
+  cost7d: string
+  cost7dUsd: number
+  tokens30d: string
+  tokens30dRaw: number
+  cost30d: string
+  cost30dUsd: number
+  pct: number
+  lastSyncedAt: string | null
+  model: string
+  providerMix: Array<{
+    provider: string
+    name: string
+    tokens: string
+    tokensRaw: number
+    pct: number
+    color: string
+  }>
+}
+
+export interface AiLeaderboardPayload extends Record<string, unknown> {
+  activeWindow: '24h' | '7d' | '30d'
+  hasConnectedAccounts: boolean
+  connectedAccountsCount: number
+  totalTokens: string
+  totalTokensRaw: number
+  totalCost: string
+  totalCostUsd: number
+  delta: string
+  windows: {
+    '24h': { totalTokens: string; totalTokensRaw: number; totalCost: string; totalCostUsd: number }
+    '7d': { totalTokens: string; totalTokensRaw: number; totalCost: string; totalCostUsd: number }
+    '30d': { totalTokens: string; totalTokensRaw: number; totalCost: string; totalCostUsd: number }
+  }
+  models: AiProviderBreakdown[]
+  providers: AiProviderBreakdown[]
+  series: number[]
+  members: AiLeaderboardMember[]
+  updatedAt: string
 }
 
 let cachedDb: Database | null = null
@@ -144,6 +286,63 @@ export function migrateDashboardSchema(db: Database): void {
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS team_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      github_handle TEXT NOT NULL DEFAULT '',
+      avatar_url TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'Engineer',
+      accent_color TEXT NOT NULL DEFAULT '#0A84FF',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      connection_mode TEXT NOT NULL DEFAULT 'cloud_api',
+      label TEXT NOT NULL DEFAULT '',
+      external_account_id TEXT NOT NULL DEFAULT '',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      secret_ciphertext TEXT,
+      secret_hint TEXT NOT NULL DEFAULT '',
+      ingest_token_hash TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_synced_at TEXT,
+      last_sync_status TEXT NOT NULL DEFAULT 'pending',
+      last_error TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_accounts_member ON ai_accounts(member_id, provider);
+
+    CREATE TABLE IF NOT EXISTS ai_usage_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL REFERENCES ai_accounts(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      bucket_start TEXT NOT NULL,
+      bucket_end TEXT NOT NULL,
+      window_kind TEXT NOT NULL DEFAULT 'hourly',
+      source TEXT NOT NULL DEFAULT 'cloud_api',
+      model TEXT NOT NULL DEFAULT '',
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      cached_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL NOT NULL DEFAULT 0,
+      request_count INTEGER NOT NULL DEFAULT 0,
+      session_count INTEGER NOT NULL DEFAULT 0,
+      recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(account_id, bucket_start, window_kind, model)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_lookup ON ai_usage_snapshots(member_id, provider, bucket_start);
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_time ON ai_usage_snapshots(bucket_start, account_id);
   `)
 }
 
@@ -191,6 +390,693 @@ function mapTile(row: Record<string, any>): TileRecord {
     isVisible: Boolean(row.is_visible),
   }
 }
+
+function mapTeamMember(row: Record<string, any>): TeamMemberRecord {
+  return {
+    id: Number(row.id),
+    slug: String(row.slug),
+    name: String(row.name),
+    githubHandle: String(row.github_handle ?? ''),
+    avatarUrl: String(row.avatar_url ?? ''),
+    role: String(row.role ?? 'Engineer'),
+    accentColor: String(row.accent_color ?? '#0A84FF'),
+    isActive: Boolean(row.is_active),
+    sortOrder: Number(row.sort_order ?? 0),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  }
+}
+
+function mapAiAccount(row: Record<string, any>): AiAccountRecord {
+  let config: Record<string, unknown> = {}
+  try { config = JSON.parse(String(row.config_json || '{}')) }
+  catch {}
+  return {
+    id: Number(row.id),
+    memberId: Number(row.member_id),
+    ...(row.member_name !== undefined ? { memberName: String(row.member_name) } : {}),
+    ...(row.member_slug !== undefined ? { memberSlug: String(row.member_slug) } : {}),
+    ...(row.member_avatar_url !== undefined ? { memberAvatarUrl: String(row.member_avatar_url) } : {}),
+    provider: String(row.provider),
+    connectionMode: (row.connection_mode === 'local_cli' ? 'local_cli' : 'cloud_api'),
+    label: String(row.label ?? ''),
+    externalAccountId: String(row.external_account_id ?? ''),
+    config,
+    hasSecret: Boolean(row.secret_ciphertext),
+    secretHint: String(row.secret_hint ?? ''),
+    hasIngestToken: Boolean(row.ingest_token_hash),
+    enabled: Boolean(row.enabled),
+    lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : null,
+    lastSyncStatus: (row.last_sync_status === 'ok' || row.last_sync_status === 'error') ? row.last_sync_status : 'pending',
+    lastError: row.last_error ? String(row.last_error) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  }
+}
+
+function slugifyMember(name: string): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  return base || 'member'
+}
+
+// ============================================================================
+// Team Members CRUD
+// ============================================================================
+
+export function seedDefaultTeamMembers(db: Database): void {
+  const existing = (db.query('SELECT COUNT(*) as c FROM team_members').get() as { c: number }).c
+  if (existing > 0) return
+
+  const now = new Date().toISOString()
+  db.query(`
+    INSERT INTO team_members (slug, name, github_handle, avatar_url, role, accent_color, is_active, sort_order, created_at, updated_at)
+    VALUES
+      ('chris', 'Chris', 'chrisbbreuer', '/assets/avatars/chris.jpg', 'Founder & Core', '#0A84FF', 1, 0, ?, ?),
+      ('glenn', 'Glenn', 'glennmichael123', '/assets/avatars/glenn.jpg', 'Core', '#30D158', 1, 1, ?, ?)
+  `).run(now, now, now, now)
+}
+
+export function listTeamMembers(db: Database): TeamMemberRecord[] {
+  const rows = db.query('SELECT * FROM team_members ORDER BY sort_order ASC, id ASC').all() as Record<string, any>[]
+  return rows.map(mapTeamMember)
+}
+
+export function getTeamMemberById(db: Database, id: number): TeamMemberRecord | null {
+  const row = db.query('SELECT * FROM team_members WHERE id = ?').get(id) as Record<string, any> | null
+  return row ? mapTeamMember(row) : null
+}
+
+export function createTeamMember(db: Database, input: {
+  name: string
+  slug?: string
+  githubHandle?: string
+  avatarUrl?: string
+  role?: string
+  accentColor?: string
+}): TeamMemberRecord {
+  const now = new Date().toISOString()
+  const baseSlug = slugifyMember(input.slug || input.githubHandle || input.name)
+  let slug = baseSlug
+  let suffix = 2
+  while (db.query('SELECT 1 FROM team_members WHERE slug = ?').get(slug)) {
+    slug = `${baseSlug}-${suffix++}`
+  }
+
+  const maxSort = (db.query('SELECT COALESCE(MAX(sort_order), -1) as m FROM team_members').get() as { m: number }).m
+  const handle = (input.githubHandle ?? '').replace(/^@/, '').trim()
+  const avatarUrl = (input.avatarUrl ?? '').trim() || (handle ? `https://github.com/${encodeURIComponent(handle)}.png?size=96` : '')
+  const role = (input.role ?? '').trim() || 'Engineer'
+  const accentColor = (input.accentColor ?? '').trim() || '#64D2FF'
+
+  const inserted = db.query(`
+    INSERT INTO team_members (slug, name, github_handle, avatar_url, role, accent_color, is_active, sort_order, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+    RETURNING *
+  `).get(slug, input.name.trim(), handle, avatarUrl, role, accentColor, maxSort + 1, now, now) as Record<string, any>
+
+  return mapTeamMember(inserted)
+}
+
+export function updateTeamMember(db: Database, id: number, patch: {
+  name?: string
+  githubHandle?: string
+  avatarUrl?: string
+  role?: string
+  accentColor?: string
+  isActive?: boolean
+}): TeamMemberRecord | null {
+  const existing = getTeamMemberById(db, id)
+  if (!existing) return null
+  const now = new Date().toISOString()
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name
+  const nextHandle = patch.githubHandle !== undefined ? patch.githubHandle.replace(/^@/, '').trim() : existing.githubHandle
+  const nextAvatar = patch.avatarUrl !== undefined ? patch.avatarUrl.trim() : existing.avatarUrl
+  const nextRole = patch.role !== undefined ? patch.role.trim() : existing.role
+  const nextColor = patch.accentColor !== undefined ? patch.accentColor.trim() : existing.accentColor
+  const nextActive = patch.isActive !== undefined ? (patch.isActive ? 1 : 0) : (existing.isActive ? 1 : 0)
+
+  const row = db.query(`
+    UPDATE team_members
+    SET name = ?, github_handle = ?, avatar_url = ?, role = ?, accent_color = ?, is_active = ?, updated_at = ?
+    WHERE id = ?
+    RETURNING *
+  `).get(nextName, nextHandle, nextAvatar, nextRole, nextColor, nextActive, now, id) as Record<string, any> | null
+
+  return row ? mapTeamMember(row) : null
+}
+
+export function deleteTeamMember(db: Database, id: number): boolean {
+  const result = db.query('DELETE FROM team_members WHERE id = ?').run(id)
+  return result.changes > 0
+}
+
+// ============================================================================
+// AI Accounts CRUD & Encrypted Credential Management
+// ============================================================================
+
+export function listAiAccounts(db: Database, memberId?: number): AiAccountRecord[] {
+  const sql = `
+    SELECT a.*, m.name AS member_name, m.slug AS member_slug, m.avatar_url AS member_avatar_url
+    FROM ai_accounts a
+    JOIN team_members m ON m.id = a.member_id
+    ${memberId !== undefined ? 'WHERE a.member_id = ?' : ''}
+    ORDER BY m.sort_order ASC, a.id ASC
+  `
+  const rows = (memberId !== undefined ? db.query(sql).all(memberId) : db.query(sql).all()) as Record<string, any>[]
+  return rows.map(mapAiAccount)
+}
+
+export function getAiAccountById(db: Database, id: number): AiAccountRecord | null {
+  const row = db.query(`
+    SELECT a.*, m.name AS member_name, m.slug AS member_slug, m.avatar_url AS member_avatar_url
+    FROM ai_accounts a
+    JOIN team_members m ON m.id = a.member_id
+    WHERE a.id = ?
+  `).get(id) as Record<string, any> | null
+  return row ? mapAiAccount(row) : null
+}
+
+/** Internal-only helper: decrypts stored API key/OAuth token in memory. Never expose to HTTP responses or logs. */
+export function getAiAccountSecret(db: Database, id: number, appKey?: string): string | null {
+  const row = db.query('SELECT secret_ciphertext FROM ai_accounts WHERE id = ?').get(id) as { secret_ciphertext: string | null } | null
+  if (!row?.secret_ciphertext) return null
+  return decryptSecret(row.secret_ciphertext, appKey)
+}
+
+export function createAiAccount(db: Database, input: {
+  memberId: number
+  provider: string
+  connectionMode: AiConnectionMode
+  label?: string
+  externalAccountId?: string
+  config?: Record<string, unknown>
+  secret?: string
+  enabled?: boolean
+}, appKey?: string): { account: AiAccountRecord; ingestToken: string } {
+  const canonical = normalizeAiProvider(input.provider)
+  if (!canonical) throw new Error(`Unsupported AI provider "${input.provider}".`)
+  const member = getTeamMemberById(db, input.memberId)
+  if (!member) throw new Error(`Team member ${input.memberId} not found.`)
+
+  const providerDef = getAiProvider(canonical)
+  const now = new Date().toISOString()
+  const cleanSecret = (input.secret ?? '').trim()
+  const ciphertext = cleanSecret ? encryptSecret(cleanSecret, appKey) : null
+  const secretHint = cleanSecret ? maskSecret(cleanSecret) : ''
+  const ingestToken = generateIngestToken()
+  const ingestHash = sha256Hex(ingestToken)
+  const label = (input.label ?? '').trim() || `${member.name} · ${providerDef?.shortName ?? canonical}`
+
+  const inserted = db.query(`
+    INSERT INTO ai_accounts (
+      member_id, provider, connection_mode, label, external_account_id, config_json,
+      secret_ciphertext, secret_hint, ingest_token_hash, enabled, last_sync_status, created_at, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+    RETURNING id
+  `).get(
+    input.memberId,
+    canonical,
+    input.connectionMode,
+    label,
+    (input.externalAccountId ?? '').trim(),
+    JSON.stringify(input.config ?? {}),
+    ciphertext,
+    secretHint,
+    ingestHash,
+    input.enabled === false ? 0 : 1,
+    now,
+    now,
+  ) as { id: number }
+
+  const account = getAiAccountById(db, inserted.id)!
+  return { account, ingestToken }
+}
+
+export function updateAiAccount(db: Database, id: number, patch: {
+  label?: string
+  connectionMode?: AiConnectionMode
+  externalAccountId?: string
+  config?: Record<string, unknown>
+  secret?: string
+  enabled?: boolean
+}, appKey?: string): AiAccountRecord | null {
+  const existingRow = db.query('SELECT * FROM ai_accounts WHERE id = ?').get(id) as Record<string, any> | null
+  if (!existingRow) return null
+  const now = new Date().toISOString()
+
+  let nextCipher = existingRow.secret_ciphertext as string | null
+  let nextHint = String(existingRow.secret_hint ?? '')
+  if (patch.secret !== undefined) {
+    const clean = patch.secret.trim()
+    nextCipher = clean ? encryptSecret(clean, appKey) : null
+    nextHint = clean ? maskSecret(clean) : ''
+  }
+
+  const nextLabel = patch.label !== undefined ? patch.label.trim() : String(existingRow.label ?? '')
+  const nextMode = patch.connectionMode ?? (existingRow.connection_mode === 'local_cli' ? 'local_cli' : 'cloud_api')
+  const nextExt = patch.externalAccountId !== undefined ? patch.externalAccountId.trim() : String(existingRow.external_account_id ?? '')
+  const nextConfig = patch.config !== undefined ? JSON.stringify(patch.config) : String(existingRow.config_json ?? '{}')
+  const nextEnabled = patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : Number(existingRow.enabled ?? 1)
+
+  db.query(`
+    UPDATE ai_accounts
+    SET label = ?, connection_mode = ?, external_account_id = ?, config_json = ?,
+        secret_ciphertext = ?, secret_hint = ?, enabled = ?, updated_at = ?
+    WHERE id = ?
+  `).run(nextLabel, nextMode, nextExt, nextConfig, nextCipher, nextHint, nextEnabled, now, id)
+
+  return getAiAccountById(db, id)
+}
+
+export function deleteAiAccount(db: Database, id: number): boolean {
+  const result = db.query('DELETE FROM ai_accounts WHERE id = ?').run(id)
+  return result.changes > 0
+}
+
+export function rotateAiAccountIngestToken(db: Database, id: number): { account: AiAccountRecord; ingestToken: string } | null {
+  const existing = getAiAccountById(db, id)
+  if (!existing) return null
+  const ingestToken = generateIngestToken()
+  const now = new Date().toISOString()
+  db.query('UPDATE ai_accounts SET ingest_token_hash = ?, updated_at = ? WHERE id = ?')
+    .run(sha256Hex(ingestToken), now, id)
+  const updated = getAiAccountById(db, id)!
+  return { account: updated, ingestToken }
+}
+
+export function verifyAiAccountIngestToken(db: Database, accountId: number, token: string): boolean {
+  const row = db.query('SELECT ingest_token_hash, enabled FROM ai_accounts WHERE id = ?').get(accountId) as { ingest_token_hash: string | null; enabled: number } | null
+  if (!row || !row.enabled || !row.ingest_token_hash) return false
+  return verifyTokenHash(token, row.ingest_token_hash)
+}
+
+export function markAiAccountSyncStatus(
+  db: Database,
+  accountId: number,
+  status: 'ok' | 'error' | 'pending',
+  errorMessage: string | null = null,
+): AiAccountRecord | null {
+  const now = new Date().toISOString()
+  db.query(`
+    UPDATE ai_accounts
+    SET last_sync_status = ?, last_error = ?, last_synced_at = CASE WHEN ? = 'ok' THEN ? ELSE last_synced_at END, updated_at = ?
+    WHERE id = ?
+  `).run(status, errorMessage, status, now, now, accountId)
+  return getAiAccountById(db, accountId)
+}
+
+// ============================================================================
+// AI Usage Snapshots & Live Leaderboard Aggregation
+// ============================================================================
+
+export function recordAiUsageSnapshots(
+  db: Database,
+  accountId: number,
+  snapshots: ReadonlyArray<AiUsageSnapshotInput | AiUsageBucket>,
+): { inserted: number; account: AiAccountRecord } {
+  const account = getAiAccountById(db, accountId)
+  if (!account) throw new Error(`AI account ${accountId} not found.`)
+
+  const now = new Date().toISOString()
+  const upsert = db.query(`
+    INSERT INTO ai_usage_snapshots (
+      account_id, member_id, provider, bucket_start, bucket_end, window_kind, source,
+      model, input_tokens, output_tokens, cached_tokens, total_tokens,
+      estimated_cost_usd, request_count, session_count, recorded_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account_id, bucket_start, window_kind, model) DO UPDATE SET
+      bucket_end = excluded.bucket_end,
+      source = excluded.source,
+      input_tokens = excluded.input_tokens,
+      output_tokens = excluded.output_tokens,
+      cached_tokens = excluded.cached_tokens,
+      total_tokens = excluded.total_tokens,
+      estimated_cost_usd = excluded.estimated_cost_usd,
+      request_count = excluded.request_count,
+      session_count = excluded.session_count,
+      recorded_at = excluded.recorded_at
+  `)
+
+  const tx = db.transaction((items: ReadonlyArray<AiUsageSnapshotInput | AiUsageBucket>) => {
+    let count = 0
+    for (const item of items) {
+      const startMs = Date.parse(item.bucketStart)
+      if (!Number.isFinite(startMs)) continue
+      const bucketStart = new Date(startMs).toISOString()
+      const endMs = item.bucketEnd ? Date.parse(item.bucketEnd) : startMs + 3_600_000
+      const bucketEnd = new Date(Number.isFinite(endMs) ? endMs : startMs + 3_600_000).toISOString()
+      const windowKind = item.windowKind ?? 'hourly'
+      const source = item.source ?? account.connectionMode
+      const model = (item.model ?? '').trim().slice(0, 120) || account.provider
+      const inputTokens = Math.max(0, Math.round(item.inputTokens || 0))
+      const outputTokens = Math.max(0, Math.round(item.outputTokens || 0))
+      const cachedTokens = Math.max(0, Math.round(item.cachedTokens || 0))
+      const totalTokens = Math.max(inputTokens + outputTokens + cachedTokens, Math.round(item.totalTokens || 0))
+      const estimatedCostUsd = typeof item.estimatedCostUsd === 'number' && Number.isFinite(item.estimatedCostUsd)
+        ? Math.max(0, Math.round(item.estimatedCostUsd * 10_000) / 10_000)
+        : estimateAiCostUsd(account.provider, inputTokens, outputTokens, cachedTokens, model)
+      const requestCount = Math.max(0, Math.round(item.requestCount ?? 1))
+      const sessionCount = Math.max(0, Math.round(item.sessionCount ?? 1))
+
+      upsert.run(
+        account.id,
+        account.memberId,
+        account.provider,
+        bucketStart,
+        bucketEnd,
+        windowKind,
+        source,
+        model,
+        inputTokens,
+        outputTokens,
+        cachedTokens,
+        totalTokens,
+        estimatedCostUsd,
+        requestCount,
+        sessionCount,
+        now,
+      )
+      count++
+    }
+    db.query('UPDATE ai_accounts SET last_synced_at = ?, last_sync_status = ?, last_error = NULL, updated_at = ? WHERE id = ?')
+      .run(now, 'ok', now, account.id)
+    return count
+  })
+
+  const inserted = tx(snapshots)
+  return { inserted, account: getAiAccountById(db, accountId)! }
+}
+
+export function buildAiLeaderboard(
+  db: Database,
+  options: { window?: '24h' | '7d' | '30d'; now?: Date } = {},
+): AiLeaderboardPayload {
+  const now = options.now ?? new Date()
+  const nowMs = now.getTime()
+  const activeWindow = options.window ?? '24h'
+
+  const iso24h = new Date(nowMs - 24 * 3_600_000).toISOString()
+  const iso48h = new Date(nowMs - 48 * 3_600_000).toISOString()
+  const iso7d = new Date(nowMs - 7 * 86_400_000).toISOString()
+  const iso30d = new Date(nowMs - 30 * 86_400_000).toISOString()
+  const activeCutoffMs = nowMs - 2 * 3_600_000
+
+  const members = listTeamMembers(db).filter(m => m.isActive)
+  const accounts = listAiAccounts(db).filter(a => a.enabled)
+  const registeredProviders = listAiProviders()
+
+  const snapshots = db.query(`
+    SELECT member_id, provider, bucket_start, total_tokens, estimated_cost_usd
+    FROM ai_usage_snapshots
+    WHERE bucket_start >= ?
+  `).all(iso30d) as Array<{
+    member_id: number
+    provider: string
+    bucket_start: string
+    total_tokens: number
+    estimated_cost_usd: number
+  }>
+
+  const accountsByMember = new Map<number, AiAccountRecord[]>()
+  const connectedCountByProvider = new Map<string, number>()
+  for (const acct of accounts) {
+    const list = accountsByMember.get(acct.memberId) ?? []
+    list.push(acct)
+    accountsByMember.set(acct.memberId, list)
+    connectedCountByProvider.set(acct.provider, (connectedCountByProvider.get(acct.provider) ?? 0) + 1)
+  }
+
+  interface MemberTotals {
+    t24h: number; c24h: number
+    t7d: number; c7d: number
+    t30d: number; c30d: number
+    byProvider: Map<string, { tokens: number; cost: number }>
+  }
+  const memberStats = new Map<number, MemberTotals>()
+  const ensureMemberStats = (id: number): MemberTotals => {
+    let s = memberStats.get(id)
+    if (!s) {
+      s = { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map() }
+      memberStats.set(id, s)
+    }
+    return s
+  }
+
+  let team24hTokens = 0; let team24hCost = 0
+  let prev24hTokens = 0
+  let team7dTokens = 0; let team7dCost = 0
+  let team30dTokens = 0; let team30dCost = 0
+  const teamByProvider = new Map<string, { tokens: number; cost: number }>()
+  const dailySeries = [0, 0, 0, 0, 0, 0, 0]
+
+  const activeCutoffIso = activeWindow === '30d' ? iso30d : activeWindow === '7d' ? iso7d : iso24h
+
+  for (const snap of snapshots) {
+    const tokens = Math.max(0, Number(snap.total_tokens) || 0)
+    const cost = Math.max(0, Number(snap.estimated_cost_usd) || 0)
+    const ts = snap.bucket_start
+    const ms = ensureMemberStats(snap.member_id)
+
+    ms.t30d += tokens
+    ms.c30d += cost
+    team30dTokens += tokens
+    team30dCost += cost
+
+    if (ts >= iso7d) {
+      ms.t7d += tokens
+      ms.c7d += cost
+      team7dTokens += tokens
+      team7dCost += cost
+      const daysAgo = Math.floor((nowMs - Date.parse(ts)) / 86_400_000)
+      if (daysAgo >= 0 && daysAgo < 7) {
+        const idx = 6 - daysAgo
+        dailySeries[idx] = (dailySeries[idx] ?? 0) + tokens
+      }
+    }
+    if (ts >= iso24h) {
+      ms.t24h += tokens
+      ms.c24h += cost
+      team24hTokens += tokens
+      team24hCost += cost
+    }
+    else if (ts >= iso48h) {
+      prev24hTokens += tokens
+    }
+
+    if (ts >= activeCutoffIso) {
+      const mp = ms.byProvider.get(snap.provider) ?? { tokens: 0, cost: 0 }
+      mp.tokens += tokens
+      mp.cost += cost
+      ms.byProvider.set(snap.provider, mp)
+
+      const tp = teamByProvider.get(snap.provider) ?? { tokens: 0, cost: 0 }
+      tp.tokens += tokens
+      tp.cost += cost
+      teamByProvider.set(snap.provider, tp)
+    }
+  }
+
+  const activeTotalTokens = activeWindow === '30d' ? team30dTokens : activeWindow === '7d' ? team7dTokens : team24hTokens
+  const activeTotalCost = activeWindow === '30d' ? team30dCost : activeWindow === '7d' ? team7dCost : team24hCost
+
+  let delta = 'Live'
+  if (prev24hTokens > 0 && team24hTokens > 0) {
+    const pct = ((team24hTokens - prev24hTokens) / prev24hTokens) * 100
+    delta = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
+  }
+  else if (team24hTokens > 0) {
+    delta = '+100%'
+  }
+  else if (accounts.length === 0) {
+    delta = 'Unlinked'
+  }
+
+  const providerIds = new Set<string>(registeredProviders.map(p => p.id))
+  for (const key of teamByProvider.keys()) providerIds.add(key)
+
+  const providers: AiProviderBreakdown[] = [...providerIds].map((pid) => {
+    const meta = getAiProvider(pid)
+    const totals = teamByProvider.get(pid) ?? { tokens: 0, cost: 0 }
+    const share = activeTotalTokens > 0 ? Math.round((totals.tokens / activeTotalTokens) * 100) : 0
+    return {
+      provider: pid,
+      name: meta?.shortName ?? pid,
+      tokens: formatCompactTokens(totals.tokens),
+      tokensRaw: totals.tokens,
+      cost: formatUsd(totals.cost),
+      costUsd: Math.round(totals.cost * 100) / 100,
+      share,
+      color: meta?.color ?? '#64D2FF',
+      connectedCount: connectedCountByProvider.get(pid) ?? 0,
+    }
+  })
+
+  // Build ranked member entries
+  const rawMembers = members.map((m) => {
+    const s = memberStats.get(m.id) ?? { t24h: 0, c24h: 0, t7d: 0, c7d: 0, t30d: 0, c30d: 0, byProvider: new Map() }
+    const memberAccounts = accountsByMember.get(m.id) ?? []
+    const connectedProviders = [...new Set(memberAccounts.map(a => a.provider))]
+    const lastSyncedAt = memberAccounts
+      .map(a => a.lastSyncedAt)
+      .filter((v): v is string => Boolean(v))
+      .sort()
+      .pop() ?? null
+    const syncedRecently = lastSyncedAt ? Date.parse(lastSyncedAt) >= activeCutoffMs : false
+    const active = syncedRecently || s.t24h > 0
+
+    const selectedTokens = activeWindow === '30d' ? s.t30d : activeWindow === '7d' ? s.t7d : s.t24h
+    const selectedCost = activeWindow === '30d' ? s.c30d : activeWindow === '7d' ? s.c7d : s.c24h
+
+    const providerMix = providers.map((p) => {
+      const mp = s.byProvider.get(p.provider) ?? { tokens: 0, cost: 0 }
+      const pct = selectedTokens > 0 ? Math.round((mp.tokens / selectedTokens) * 100) : 0
+      return {
+        provider: p.provider,
+        name: p.name,
+        tokens: formatCompactTokens(mp.tokens),
+        tokensRaw: mp.tokens,
+        pct,
+        color: p.color,
+      }
+    })
+
+    const activeProviderNames = connectedProviders.map(pid => getAiProvider(pid)?.shortName ?? pid)
+    return {
+      rank: 0,
+      id: m.id,
+      slug: m.slug,
+      name: m.name,
+      githubHandle: m.githubHandle,
+      avatar: m.avatarUrl,
+      role: m.role,
+      color: m.accentColor,
+      active,
+      connectedProviders,
+      tokens: formatCompactTokens(selectedTokens),
+      tokensRaw: selectedTokens,
+      cost: formatUsd(selectedCost),
+      costUsd: Math.round(selectedCost * 100) / 100,
+      tokens24h: formatCompactTokens(s.t24h),
+      tokens24hRaw: s.t24h,
+      cost24h: formatUsd(s.c24h),
+      cost24hUsd: Math.round(s.c24h * 100) / 100,
+      tokens7d: formatCompactTokens(s.t7d),
+      tokens7dRaw: s.t7d,
+      cost7d: formatUsd(s.c7d),
+      cost7dUsd: Math.round(s.c7d * 100) / 100,
+      tokens30d: formatCompactTokens(s.t30d),
+      tokens30dRaw: s.t30d,
+      cost30d: formatUsd(s.c30d),
+      cost30dUsd: Math.round(s.c30d * 100) / 100,
+      pct: 0,
+      lastSyncedAt,
+      model: activeProviderNames.length > 0 ? activeProviderNames.join(' · ') : 'Not connected',
+      providerMix,
+      _sortOrder: m.sortOrder,
+    }
+  })
+
+  rawMembers.sort((a, b) =>
+    (b.tokensRaw - a.tokensRaw)
+    || (b.tokens7dRaw - a.tokens7dRaw)
+    || (b.tokens30dRaw - a.tokens30dRaw)
+    || (b.connectedProviders.length - a.connectedProviders.length)
+    || (a._sortOrder - b._sortOrder),
+  )
+
+  const leaderTokens = Math.max(1, rawMembers[0]?.tokensRaw ?? 0)
+  const rankedMembers: AiLeaderboardMember[] = rawMembers.map((entry, idx) => ({
+    rank: idx + 1,
+    id: entry.id,
+    slug: entry.slug,
+    name: entry.name,
+    githubHandle: entry.githubHandle,
+    avatar: entry.avatar,
+    role: entry.role,
+    color: entry.color,
+    active: entry.active,
+    connectedProviders: entry.connectedProviders,
+    tokens: entry.tokens,
+    tokensRaw: entry.tokensRaw,
+    cost: entry.cost,
+    costUsd: entry.costUsd,
+    tokens24h: entry.tokens24h,
+    tokens24hRaw: entry.tokens24hRaw,
+    cost24h: entry.cost24h,
+    cost24hUsd: entry.cost24hUsd,
+    tokens7d: entry.tokens7d,
+    tokens7dRaw: entry.tokens7dRaw,
+    cost7d: entry.cost7d,
+    cost7dUsd: entry.cost7dUsd,
+    tokens30d: entry.tokens30d,
+    tokens30dRaw: entry.tokens30dRaw,
+    cost30d: entry.cost30d,
+    cost30dUsd: entry.cost30dUsd,
+    pct: entry.tokensRaw > 0 ? Math.max(6, Math.round((entry.tokensRaw / leaderTokens) * 100)) : 0,
+    lastSyncedAt: entry.lastSyncedAt,
+    model: entry.model,
+    providerMix: entry.providerMix,
+  }))
+
+  return {
+    activeWindow,
+    hasConnectedAccounts: accounts.length > 0,
+    connectedAccountsCount: accounts.length,
+    totalTokens: formatCompactTokens(activeTotalTokens),
+    totalTokensRaw: activeTotalTokens,
+    totalCost: formatUsd(activeTotalCost),
+    totalCostUsd: Math.round(activeTotalCost * 100) / 100,
+    delta,
+    windows: {
+      '24h': {
+        totalTokens: formatCompactTokens(team24hTokens),
+        totalTokensRaw: team24hTokens,
+        totalCost: formatUsd(team24hCost),
+        totalCostUsd: Math.round(team24hCost * 100) / 100,
+      },
+      '7d': {
+        totalTokens: formatCompactTokens(team7dTokens),
+        totalTokensRaw: team7dTokens,
+        totalCost: formatUsd(team7dCost),
+        totalCostUsd: Math.round(team7dCost * 100) / 100,
+      },
+      '30d': {
+        totalTokens: formatCompactTokens(team30dTokens),
+        totalTokensRaw: team30dTokens,
+        totalCost: formatUsd(team30dCost),
+        totalCostUsd: Math.round(team30dCost * 100) / 100,
+      },
+    },
+    models: providers,
+    providers,
+    series: dailySeries.map(v => Math.round((v / 1_000_000) * 100) / 100),
+    members: rankedMembers,
+    updatedAt: now.toISOString(),
+  }
+}
+
+export function syncAiLeaderboardTile(db: Database, boardSlug = 'studio'): { tile: TileRecord | null; leaderboard: AiLeaderboardPayload } {
+  const leaderboard = buildAiLeaderboard(db, { window: '24h' })
+  const tile = putTileData(db, boardSlug, 'ai-tokens', leaderboard, 'ok', null)
+  if (tile) {
+    recordTileSnapshot(db, tile.id, 'ai_tokens_24h', leaderboard.totalTokensRaw)
+    tileBus.publish({
+      type: 'leaderboard.updated',
+      boardSlug,
+      tileKey: 'ai-tokens',
+      revision: tile.revision,
+      payload: leaderboard,
+      timestamp: leaderboard.updatedAt,
+    })
+  }
+  return { tile, leaderboard }
+}
+
+// ============================================================================
+// Boards, Tiles, Integrations & Apple TV Pairings
+// ============================================================================
 
 export function listBoards(db: Database): BoardRecord[] {
   const rows = db.query('SELECT * FROM boards ORDER BY is_default DESC, sort_order ASC, id ASC').all() as Record<string, any>[]
@@ -298,7 +1184,7 @@ export function saveIntegration(db: Database, provider: string, label: string, c
   }
 }
 
-export function startDevicePairing(db: Database, deviceName = 'Apple TV', platform: 'tvos' | 'macos' = 'tvos'): { code: string; expiresAt: string } {
+export function startDevicePairing(db: Database, deviceName = 'Apple TV', platform: 'tvos' | 'macos' | 'ios' = 'tvos'): { code: string; expiresAt: string } {
   const code = generatePairingCode()
   const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()
   db.query('INSERT INTO device_pairings (code, device_name, platform, status, expires_at) VALUES (?, ?, ?, ?, ?)')
@@ -343,6 +1229,8 @@ export function verifyPairingToken(db: Database, token: string): boolean {
 }
 
 export function seedDashboardDatabase(db: Database): void {
+  seedDefaultTeamMembers(db)
+
   const count = (db.query('SELECT COUNT(*) as c FROM boards').get() as { c: number }).c
   if (count > 0) return
 
@@ -350,7 +1238,7 @@ export function seedDashboardDatabase(db: Database): void {
 
   const studio = db.query(`
     INSERT INTO boards (slug, name, description, columns, rows, theme, auto_theme_lat, auto_theme_lng, rotation_seconds, is_default, sort_order)
-    VALUES ('studio', 'Stacks HQ · LA', 'Stacks team wallboard — LA weather, Chris & Glenn work, AI token usage, and live ops', 5, 4, 'auto', 34.0522, -118.2437, 0, 1, 0)
+    VALUES ('studio', 'Stacks HQ · LA', 'Stacks team wallboard — LA weather, Chris & Glenn work, AI team leaderboard, and live ops', 5, 4, 'auto', 34.0522, -118.2437, 0, 1, 0)
     RETURNING id
   `).get() as { id: number }
 
@@ -364,6 +1252,8 @@ export function seedDashboardDatabase(db: Database): void {
     INSERT INTO tiles (board_id, tile_key, type, title, position, data_json, settings_json, refresh_interval_seconds, status, last_fetched_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ok', ?)
   `)
+
+  const initialLeaderboard = buildAiLeaderboard(db, { window: '24h' })
 
   const studioTiles: Array<[string, string, string, string, Record<string, unknown>, Record<string, unknown>, number]> = [
     ['time-weather', 'time-weather', 'Los Angeles', 'a1:b1', {
@@ -391,15 +1281,7 @@ export function seedDashboardDatabase(db: Database): void {
       ],
       velocity: [5, 7, 9, 8, 10, 12, 11],
     }, { githubUser: 'glennmichael123' }, 120],
-    ['ai-tokens', 'ai-token-usage', 'AI Token Usage', 'a2:b2', {
-      totalTokens: '14.8M', totalCost: '$42.60', delta: '+18.4%',
-      series: [8.2, 9.5, 11.1, 10.4, 12.6, 13.9, 14.8],
-      members: [
-        { name: 'Chris', avatar: '/assets/avatars/chris.jpg', model: 'Claude · Gemini', tokens: '8.4M', cost: '$24.10', pct: 74, color: '#0A84FF', tone: 'operational', active: true },
-        { name: 'Glenn', avatar: '/assets/avatars/glenn.jpg', model: 'Claude · Codex', tokens: '5.1M', cost: '$14.80', pct: 52, color: '#30D158', tone: 'accent', active: true },
-        { name: 'CI Agents', model: 'Flash · Review', tokens: '1.3M', cost: '$3.70', pct: 22, color: '#FF9F0A', tone: 'info', active: false },
-      ],
-    }, {}, 60],
+    ['ai-tokens', 'ai-token-usage', 'AI Leaderboard', 'a2:b2', initialLeaderboard, {}, 60],
     ['analytics-hq', 'analytics-hq', 'AnalyticsHQ', 'c2:d2', {
       activeVisitors: 418, views24h: '248.6k', delta: '+31.2%', bounceRate: '28.4%', avgSession: '3m 42s',
       series: [142, 168, 154, 192, 218, 204, 249, 264, 286, 312, 348, 418],
@@ -485,8 +1367,8 @@ export function seedDashboardDatabase(db: Database): void {
         { text: 'Craft macOS AppKit Grid + SVG', done: true },
         { text: 'Craft @craft-native/tvos UIKit Host', done: true },
         { text: 'Stacks buddy build:tvos CLI', done: true },
-        { text: 'Apple TV Top Shelf Live KPIs', done: false },
-        { text: 'Multi-Display Wallboard QA', done: false },
+        { text: 'Team AI Leaderboard & Account Connections', done: false },
+        { text: 'iOS Mobile & Multi-Display Wallboard QA', done: false },
       ],
     }, {}, 60],
     ['ops-latency', 'metrics-sparkline', 'P95 API Latency', 'b3:c4', {

@@ -21,9 +21,9 @@ export function decryptSecret(ciphertext: string, appKey?: string): string {
   const parts = ciphertext.split('.')
   if (parts.length !== 3) throw new Error('Invalid encrypted secret format.')
   const key = deriveKey(appKey)
-  const iv = Buffer.from(parts[0], 'base64')
-  const tag = Buffer.from(parts[1], 'base64')
-  const data = Buffer.from(parts[2], 'base64')
+  const iv = Buffer.from(parts[0]!, 'base64')
+  const tag = Buffer.from(parts[1]!, 'base64')
+  const data = Buffer.from(parts[2]!, 'base64')
   const decipher = createDecipheriv('aes-256-gcm', key, iv)
   decipher.setAuthTag(tag)
   return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8')
@@ -34,10 +34,24 @@ export function sha256Hex(value: string): string {
 }
 
 export function verifyTokenHash(token: string, expectedHash: string): boolean {
+  if (!token || !expectedHash) return false
   const actual = Buffer.from(sha256Hex(token), 'hex')
   const expected = Buffer.from(expectedHash, 'hex')
   if (actual.length !== expected.length) return false
   return timingSafeEqual(actual, expected)
+}
+
+/** Generate a high-entropy bearer token for local CLI / agent AI usage pushes. */
+export function generateIngestToken(): string {
+  return `sd_ai_${randomBytes(24).toString('base64url')}`
+}
+
+/** Return a non-sensitive masked display hint for an API key or token. */
+export function maskSecret(secret: string): string {
+  const trimmed = secret.trim()
+  if (!trimmed) return ''
+  if (trimmed.length <= 8) return '••••'
+  return `${trimmed.slice(0, 4)}•••${trimmed.slice(-4)}`
 }
 
 const CROCKFORD = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
