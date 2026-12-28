@@ -105,7 +105,7 @@ onMount(() => {
       <Text class="font-medium tabular-nums text-white/65 text-xs tvos:text-base" :text="totalCost()" />
       <Text :if="hasConnectedAccounts()" class="hidden sm:inline font-mono tabular-nums text-[10px] text-white/45" :text="`7d ${tokens7d()} · 30d ${tokens30d()}`" />
     </View>
-    <a :if="hasConnectedAccounts()" href="/leaderboard" class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] whitespace-nowrap tvos:text-sm bg-[#30D158]/20 hover:bg-[#30D158]/30 border border-[#30D158]/30 rounded-full transition" :text="`${delta()} · Ranks →`" />
+    <a :if="hasConnectedAccounts()" href="/leaderboard" class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] whitespace-nowrap tvos:text-sm bg-[#30D158]/20 hover:bg-[#30D158]/30 border border-[#30D158]/30 rounded-full transition" :text="`${delta()} · Ranks →`"></a>
     <a :if="!hasConnectedAccounts()" href="/settings" class="px-2 py-0.5 font-medium text-[#64D2FF] text-[10px] whitespace-nowrap tvos:text-sm bg-[#0A84FF]/20 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/35 rounded-full transition">Connect in Settings →</a>
   </View>
 

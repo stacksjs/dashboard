@@ -15,31 +15,31 @@ const items = Array.isArray(data.items) ? data.items.slice(0, 2) : []
 const velocity = Array.isArray(data.velocity) ? data.velocity : [4, 7, 6, 9, 11, 8, 14]
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-2">
-  <View class="flex flex-row items-center justify-between gap-2">
-    <View class="flex flex-row items-center gap-2.5 min-w-0 flex-1">
+<View class="flex flex-1 flex-col gap-2 justify-between">
+  <View class="flex flex-row gap-2 items-center justify-between">
+    <View class="flex flex-1 flex-row gap-2.5 items-center min-w-0">
       @if(avatar)
-        <img src="{{ avatar }}" alt="{{ person }}" class="w-9 h-9 tvos:w-12 tvos:h-12 rounded-full object-cover border border-white/30 shadow-md shrink-0" />
+        <img src="{{ avatar }}" alt="{{ person }}" class="object-cover shrink-0 h-9 w-9 tvos:h-12 tvos:w-12 border border-white/30 rounded-full shadow-md" />
       @else
-        <View class="w-9 h-9 tvos:w-12 tvos:h-12 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-          <Text class="text-xs tvos:text-base font-semibold text-white">{{ initials }}</Text>
+        <View class="flex items-center justify-center shrink-0 h-9 w-9 tvos:h-12 tvos:w-12 bg-white/15 border border-white/25 rounded-full">
+          <Text class="font-semibold text-white text-xs tvos:text-base">{{ initials }}</Text>
         </View>
       @endif
-      <View class="flex flex-col min-w-0 flex-1">
-        <View class="flex flex-row items-center gap-1.5">
-          <Text class="text-sm tvos:text-xl font-semibold tracking-tight text-white truncate">{{ person }}</Text>
-          <Text class="text-[9px] tvos:text-xs font-medium px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 whitespace-nowrap">{{ status }}</Text>
+      <View class="flex flex-1 flex-col min-w-0">
+        <View class="flex flex-row gap-1.5 items-center min-w-0">
+          <Text class="font-semibold text-sm text-white tracking-tight truncate tvos:text-xl">{{ person }}</Text>
+          <Text class="shrink-0 px-2 py-0.5 font-medium text-[#30D158] text-[9px] whitespace-nowrap tvos:text-xs bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">{{ status }}</Text>
         </View>
-        <Text class="text-[11px] tvos:text-sm text-white/60 truncate" numberOfLines="1">{{ role }}{{ focus ? ` - ${focus}` : '' }}</Text>
+        <Text class="text-[11px] text-white/60 truncate tvos:text-sm" numberOfLines="1">{{ role }}{{ focus ? ` - ${focus}` : '' }}</Text>
       </View>
     </View>
-    <View class="flex flex-row items-center gap-1.5 shrink-0">
-      <View class="dash-well rounded-full px-2.5 py-0.5 flex flex-row items-baseline gap-1">
-        <Text class="text-xs tvos:text-base font-semibold tabular-nums text-white">{{ commitsToday }}</Text>
+    <View class="flex flex-row gap-1.5 items-center shrink-0">
+      <View class="flex flex-row gap-1 items-baseline px-2.5 py-0.5 rounded-full dash-well">
+        <Text class="font-semibold tabular-nums text-white text-xs tvos:text-base">{{ commitsToday }}</Text>
         <Text class="text-[10px] text-white/55">commits</Text>
       </View>
-      <View class="dash-well rounded-full px-2.5 py-0.5 flex flex-row items-baseline gap-1">
-        <Text class="text-xs tvos:text-base font-semibold tabular-nums text-white">{{ openPrs }}</Text>
+      <View class="flex flex-row gap-1 items-baseline px-2.5 py-0.5 rounded-full dash-well">
+        <Text class="font-semibold tabular-nums text-white text-xs tvos:text-base">{{ openPrs }}</Text>
         <Text class="text-[10px] text-white/55">PRs</Text>
       </View>
     </View>
@@ -47,13 +47,13 @@ const velocity = Array.isArray(data.velocity) ? data.velocity : [4, 7, 6, 9, 11,
 
   <View class="flex flex-col gap-1">
     @foreach(items as item)
-      <View class="dash-well flex flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-2xl">
-        <View class="flex flex-row items-center gap-2 min-w-0 flex-1">
+      <View class="flex flex-row gap-2 items-center justify-between px-2.5 py-1.5 rounded-2xl dash-well">
+        <View class="flex flex-1 flex-row gap-2 items-center min-w-0">
           <StatusDot status="{{ item.status ?? 'operational' }}" pulse="{{ item.status === 'degraded' }}" size="6" />
-          <Text class="text-[10px] tvos:text-xs font-mono px-1.5 py-0.5 rounded-full bg-white/12 text-white/90 shrink-0">{{ item.repo }}</Text>
-          <Text class="text-[11px] tvos:text-sm text-white/90 truncate flex-1" numberOfLines="1">{{ item.title }}</Text>
+          <Text class="shrink-0 px-1.5 py-0.5 font-mono text-[10px] text-white/90 tvos:text-xs bg-white/12 rounded-full">{{ item.repo }}</Text>
+          <Text class="flex-1 text-[11px] text-white/90 truncate tvos:text-sm" numberOfLines="1">{{ item.title }}</Text>
         </View>
-        <Text class="text-[10px] tvos:text-xs font-mono text-white/45 shrink-0">{{ item.ago }}</Text>
+        <Text class="shrink-0 font-mono text-[10px] text-white/45 tvos:text-xs">{{ item.ago }}</Text>
       </View>
     @endforeach
   </View>

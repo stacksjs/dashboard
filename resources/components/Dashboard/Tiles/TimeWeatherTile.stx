@@ -26,26 +26,26 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-3">
-  <View class="flex flex-row items-end justify-between gap-3">
+<View class="flex flex-1 flex-col gap-3 justify-between">
+  <View class="flex flex-row gap-3 items-end justify-between">
     <View class="flex flex-col min-w-0">
-      <Text class="text-[44px] leading-none macos:text-[42px] tvos:text-6xl font-medium tabular-nums tracking-[-0.03em] text-white drop-shadow-sm" :text="nowTime() || '--:--:--'" />
-      <Text class="text-xs tvos:text-lg font-medium text-white/70 mt-1.5" :text="nowDate() || '{{ city }}'" />
+      <Text class="font-medium leading-none tabular-nums text-[44px] text-white tracking-[-0.03em] macos:text-[42px] tvos:text-6xl drop-shadow-sm" :text="nowTime() || '--:--:--'" />
+      <Text class="mt-1.5 font-medium text-white/70 text-xs tvos:text-lg" :text="nowDate() || '{{ city }}'" />
     </View>
     <View class="flex flex-col items-end shrink-0">
-      <View class="flex flex-row items-center gap-2">
-        <View class="w-4 h-4 rounded-full bg-gradient-to-br from-[#FFD60A] to-[#FF9F0A] shadow-[0_0_16px_rgba(255,214,10,0.65)]" />
-        <Text class="text-4xl tvos:text-5xl font-light tabular-nums tracking-tight text-white">{{ tempF }}°</Text>
+      <View class="flex flex-row gap-2 items-center">
+        <View class="h-4 w-4 bg-gradient-to-br from-[#FFD60A] to-[#FF9F0A] rounded-full shadow-[0_0_16px_rgba(255,214,10,0.65)]" />
+        <Text class="font-light tabular-nums text-4xl text-white tracking-tight tvos:text-5xl">{{ tempF }}°</Text>
       </View>
-      <Text class="text-xs tvos:text-base text-white/70 mt-0.5 whitespace-nowrap">{{ condition }} · {{ tempC }}°C · {{ humidity }}%</Text>
+      <Text class="mt-0.5 text-white/70 text-xs whitespace-nowrap tvos:text-base">{{ condition }} · {{ tempC }}°C · {{ humidity }}%</Text>
     </View>
   </View>
 
-  <View class="grid grid-cols-5 gap-1.5 pt-1">
+  <View class="grid gap-1.5 grid-cols-5 pt-1">
     @foreach(hourly as slot)
-      <View class="dash-well rounded-2xl px-2 py-1.5 flex flex-col items-center gap-0.5">
-        <Text class="text-[10px] tvos:text-sm font-medium text-white/60">{{ slot.hour }}</Text>
-        <Text class="text-xs tvos:text-base font-semibold tabular-nums text-white">{{ Math.round(Number(slot.tempC) * 9 / 5 + 32) }}°</Text>
+      <View class="flex flex-col gap-0.5 items-center px-2 py-1.5 rounded-2xl dash-well">
+        <Text class="font-medium text-[10px] text-white/60 tvos:text-sm">{{ slot.hour }}</Text>
+        <Text class="font-semibold tabular-nums text-white text-xs tvos:text-base">{{ Math.round(Number(slot.tempC) * 9 / 5 + 32) }}°</Text>
       </View>
     @endforeach
   </View>
