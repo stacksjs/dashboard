@@ -16,8 +16,8 @@ const velocity = Array.isArray(data.velocity) ? data.velocity : [4, 7, 6, 9, 11,
 </script>
 
 <View class="flex flex-1 flex-col gap-2 justify-between">
-  <View class="flex flex-row gap-2 items-center justify-between">
-    <View class="flex flex-1 flex-row gap-2.5 items-center min-w-0">
+  <View class="flex flex-row flex-wrap gap-x-2 gap-y-1.5 items-center justify-between">
+    <View class="flex flex-1 flex-row gap-2.5 items-center min-w-[140px]">
       @if(avatar)
         <img src="{{ avatar }}" alt="{{ person }}" class="object-cover shrink-0 h-9 w-9 tvos:h-12 tvos:w-12 border border-white/30 rounded-full shadow-md" />
       @else

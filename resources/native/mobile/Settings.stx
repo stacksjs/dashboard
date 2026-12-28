@@ -19,8 +19,17 @@ interface MobileTeamMember {
   accounts: MobileAiAccount[]
 }
 
+interface MobileIntegration {
+  id: number
+  provider: string
+  label: string
+  secretHint: string
+  lastError: string | null
+}
+
 const members = state<MobileTeamMember[]>([])
 const accounts = state<MobileAiAccount[]>([])
+const integrations = state<MobileIntegration[]>([])
 const selectedMemberId = state(1)
 
 const newMemberName = state('')
@@ -58,9 +67,10 @@ function openRoute(path: string): void {
 
 async function loadData(): Promise<void> {
   try {
-    const [mRes, aRes] = await Promise.all([
+    const [mRes, aRes, iRes] = await Promise.all([
       fetch('/api/team-members', { cache: 'no-store' }),
       fetch('/api/ai-accounts', { cache: 'no-store' }),
+      fetch('/api/integrations', { cache: 'no-store' }),
     ])
     if (mRes.ok) {
       const mData = await mRes.json() as { members: MobileTeamMember[] }
@@ -73,9 +83,28 @@ async function loadData(): Promise<void> {
       const aData = await aRes.json() as { accounts: MobileAiAccount[] }
       accounts.set(aData.accounts ?? [])
     }
+    if (iRes.ok) {
+      const iData = await iRes.json() as { integrations: MobileIntegration[] }
+      integrations.set(iData.integrations ?? [])
+    }
   }
   catch {
     showNotice('Could not reach Dashboard API.', true)
+  }
+}
+
+async function testIntegration(id: number): Promise<void> {
+  const res = await fetch(`/api/integrations/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; message?: string; error?: string }
+  await loadData()
+  showNotice(data.message || data.error || 'Integration checked.', !data.ok)
+}
+
+async function removeIntegration(id: number): Promise<void> {
+  const res = await fetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  if (res.ok) {
+    await loadData()
+    showNotice('Integration removed.')
   }
 }
 
@@ -299,6 +328,24 @@ onMount(() => {
               <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">CLI</Text>
             </Pressable>
             <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#FF453A]/20 rounded-xl" @click="disconnectAccount(acct.id)">
+              <Text class="font-semibold text-[#FF453A] text-[13px]">Remove</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {{-- Saved Encrypted Integrations --}}
+      <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Saved Integrations</Text>
+        <Text :if="integrations().length === 0" class="text-[13px] text-slate-500 dark:text-white/60">No encrypted tile integrations configured yet.</Text>
+        <View :for="item in integrations()" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
+          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
+          <Text class="font-mono text-[12px] text-slate-600 dark:text-white/65" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
+          <View class="flex-row gap-2">
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-black/10 dark:bg-white/15 rounded-xl" @click="testIntegration(item.id)">
+              <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">Test</Text>
+            </Pressable>
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#FF453A]/20 rounded-xl" @click="removeIntegration(item.id)">
               <Text class="font-semibold text-[#FF453A] text-[13px]">Remove</Text>
             </Pressable>
           </View>
