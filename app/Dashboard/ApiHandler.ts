@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import process from 'node:process'
 import {
   InputValidationError,
   parseArrayInput,
@@ -133,6 +134,27 @@ function extractBearerToken(req: Request): string {
   return (req.headers.get('x-ingest-token') || '').trim()
 }
 
+function extractAdminToken(req: Request): string {
+  const headerToken = (req.headers.get('x-dashboard-token') || '').trim()
+  if (headerToken) return headerToken
+  const auth = req.headers.get('authorization') || ''
+  if (/^bearer\s+/i.test(auth)) return auth.replace(/^bearer\s+/i, '').trim()
+  const cookieHeader = req.headers.get('cookie') || ''
+  const match = /(?:^|;\s*)dashboard_api_token=([^;]+)/.exec(cookieHeader)
+  return match?.[1] ? decodeURIComponent(match[1].trim()) : ''
+}
+
+function requiresAdminToken(method: string, path: string): boolean {
+  if (path === '/api/health') return false
+  if (method === 'POST' && path === '/api/tv/pair/start') return false
+  if (method === 'GET' && /^\/api\/tv\/pair\/[A-Za-z0-9-]+\/status$/i.test(path)) return false
+  if (method === 'POST' && /^\/api\/ai-accounts\/\d+\/usage$/i.test(path)) return false
+  if (method === 'POST' && /^\/api\/tiles\/[a-z0-9-]+\/push$/i.test(path)) return false
+  if (method === 'GET' && (path === '/api/integrations' || path === '/api/ai-accounts' || path === '/api/team-members'))
+    return true
+  return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
+}
+
 function parseUsageSnapshot(raw: unknown, fieldPrefix: string): AiUsageSnapshotInput {
   const obj = parseObjectInput(raw, fieldPrefix)
 
@@ -211,17 +233,35 @@ function withSyncCommandTemplate(account: AiAccountRecord, origin: string): AiAc
  * Shared Dashboard API & SSE router used by both the Stacks Web/API server
  * (`routes/api.ts`) and the embedded macOS Desktop Agent (`app/Desktop/Agent.ts`).
  */
-export async function handleDashboardApiRequest(req: Request, dbInstance?: Database): Promise<Response> {
+export async function handleDashboardApiRequest(
+  req: Request,
+  dbInstance?: Database,
+  options?: { adminToken?: string },
+): Promise<Response> {
   const db = dbInstance ?? openDashboardDb()
   seedDashboardDatabase(db)
 
   const url = new URL(req.url)
   const path = url.pathname.replace(/\/+$/, '') || '/'
   const method = req.method.toUpperCase()
+  const configuredAdminToken = (options?.adminToken ?? process.env.DASHBOARD_API_TOKEN ?? '').trim()
 
   try {
     if (method === 'GET' && path === '/api/health') {
-      return json({ ok: true, app: 'Stacks Dashboard', version: '1.0.0', timestamp: new Date().toISOString() })
+      return json({
+        ok: true,
+        app: 'Stacks Dashboard',
+        version: '1.0.0',
+        authRequired: Boolean(configuredAdminToken),
+        timestamp: new Date().toISOString(),
+      })
+    }
+
+    if (configuredAdminToken && requiresAdminToken(method, path)) {
+      const presented = extractAdminToken(req)
+      if (!presented || !verifyTokenHash(presented, sha256Hex(configuredAdminToken))) {
+        return json({ error: 'Unauthorized: valid DASHBOARD_API_TOKEN required' }, 401)
+      }
     }
 
     if (method === 'GET' && path === '/api/tile-definitions') {
@@ -618,9 +658,10 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
     const webhookMatch = /^\/api\/tiles\/([a-z0-9-]+)\/push$/i.exec(path)
     if (method === 'POST' && webhookMatch) {
       const configuredWebhookSecret = getIntegrationSecret(db, 'webhook')
-      if (configuredWebhookSecret) {
-        const presented = extractBearerToken(req)
-        if (!presented || !verifyTokenHash(presented, sha256Hex(configuredWebhookSecret))) {
+      const expectedPushToken = configuredWebhookSecret || configuredAdminToken
+      if (expectedPushToken) {
+        const presented = extractBearerToken(req) || extractAdminToken(req)
+        if (!presented || !verifyTokenHash(presented, sha256Hex(expectedPushToken))) {
           return json({ error: 'Invalid or missing webhook bearer token' }, 401)
         }
       }
