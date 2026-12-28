@@ -153,7 +153,7 @@ export function buildLocalSyncCommand(options: {
 }): string {
   const cleanServer = options.serverUrl.replace(/\/+$/, '')
   const tokenArg = options.ingestToken ? options.ingestToken : '<YOUR_INGEST_TOKEN>'
-  return `bun run ai:sync -- --server ${cleanServer} --account ${options.accountId} --provider ${options.provider} --token ${tokenArg}`
+  return `bun run ai:sync -- --server ${cleanServer} --account ${options.accountId} --provider ${options.provider} --token ${tokenArg} --save`
 }
 
 function getFetcher(ctx: AiAccountPollContext) {
