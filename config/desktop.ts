@@ -21,6 +21,7 @@ export default {
     nativeScreens: ['Main', 'Settings'],
     nativeScreensDir: 'resources/native/desktop',
     initialScreen: 'Main',
+    icon: 'resources/assets/images/app-icon.png',
     urlSchemes: ['stacksdash'],
     window: {
       width: 1440,

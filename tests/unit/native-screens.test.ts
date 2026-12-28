@@ -33,8 +33,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       minify: true,
       root: ROOT,
     })
-    const desktopErrors = (desktopResult.diagnostics ?? []).filter(d => d.level === 'error')
-    expect(desktopErrors).toEqual([])
+    const desktopProblems = (desktopResult.diagnostics ?? []).filter(d => d.message !== 'dropped-subtree: script')
+    expect(desktopProblems).toEqual([])
     expect(desktopResult.code && desktopResult.code.length > 500).toBe(true)
 
     const mobileResult = await compileNativeBundle({
@@ -47,8 +47,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       minify: true,
       root: ROOT,
     })
-    const mobileErrors = (mobileResult.diagnostics ?? []).filter(d => d.level === 'error')
-    expect(mobileErrors).toEqual([])
+    const mobileProblems = (mobileResult.diagnostics ?? []).filter(d => d.message !== 'dropped-subtree: script')
+    expect(mobileProblems).toEqual([])
     expect(mobileResult.code && mobileResult.code.length > 500).toBe(true)
 
     const tvResult = await compileNativeBundle({
@@ -60,8 +60,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       minify: true,
       root: ROOT,
     })
-    const tvErrors = (tvResult.diagnostics ?? []).filter(d => d.level === 'error')
-    expect(tvErrors).toEqual([])
+    const tvProblems = (tvResult.diagnostics ?? []).filter(d => d.message !== 'dropped-subtree: script')
+    expect(tvProblems).toEqual([])
     expect(tvResult.code && tvResult.code.length > 500).toBe(true)
   })
 
@@ -185,17 +185,22 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     }
   })
 
-  test('config/mobile.ts configures both ios native mobile screens and tvos wallboard screens', async () => {
+  test('config/mobile.ts configures ios, android, and tvos native screens cleanly', async () => {
     const mod = await import('../../config/mobile')
     const cfg = mod.default
     expect(cfg.ios.renderer).toBe('native')
     expect(cfg.ios.nativeScreensDir).toBe('resources/native/mobile')
     expect(cfg.ios.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(cfg.android?.renderer).toBe('native')
+    expect(cfg.android?.nativeScreensDir).toBe('resources/native/mobile')
+    expect(cfg.android?.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
     expect(cfg.tvos?.nativeScreensDir).toBe('resources/native/tv')
     expect(cfg.tvos?.nativeScreens).toEqual({ TV: 'TV', TVPairing: 'TVPairing' })
 
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
     expect(pkg.scripts['dev:mobile']).toBeDefined()
     expect(pkg.scripts['build:mobile']).toBeDefined()
+    expect(pkg.scripts['dev:android']).toBeDefined()
+    expect(pkg.scripts['build:android']).toBeDefined()
   })
 })
