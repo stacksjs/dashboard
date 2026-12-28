@@ -1,0 +1,26 @@
+{{-- StatValue: Hero KPI value, unit, and trend badge for metric tiles. --}}
+<script server>
+const label = String($props.label ?? '')
+const value = String($props.value ?? '—')
+const unit = String($props.unit ?? '')
+const delta = String($props.delta ?? '')
+const trend = String($props.trend ?? 'up')
+const deltaClass = trend === 'down'
+  ? 'bg-[#FF453A]/20 text-[#FF453A] border-[#FF453A]/30'
+  : 'bg-[#30D158]/20 text-[#30D158] border-[#30D158]/30'
+</script>
+
+<div class="flex flex-col gap-1">
+  @if(label)
+    <span class="font-medium text-[11px] text-white/60 tracking-wider uppercase">{{ label }}</span>
+  @endif
+  <div class="flex gap-2 items-baseline">
+    <span class="font-semibold tabular-nums text-3xl text-white tracking-tight">{{ value }}</span>
+    @if(unit)
+      <span class="font-mono text-sm text-white/60">{{ unit }}</span>
+    @endif
+    @if(delta)
+      <span class="px-2 py-0.5 font-medium tabular-nums text-[11px] border rounded-full {{ deltaClass }}">{{ delta }}</span>
+    @endif
+  </div>
+</div>

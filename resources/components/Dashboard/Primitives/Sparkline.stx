@@ -1,0 +1,31 @@
+{{-- Sparkline: Crisp gradient-filled SVG sparkline for live time-series tiles. --}}
+<script server>
+const id = String($props.id ?? 'spark').replace(/[^a-z0-9_-]/gi, '')
+const color = String($props.color ?? '#64D2FF')
+const height = Math.max(20, Number($props.height ?? 40))
+const width = 160
+const rawValues = Array.isArray($props.values) ? $props.values.map(Number).filter(Number.isFinite) : [10, 14, 12, 18, 22]
+const vals = rawValues.length >= 2 ? rawValues : [0, rawValues[0] ?? 1]
+const minVal = Math.min(...vals)
+const maxVal = Math.max(...vals)
+const span = Math.max(0.0001, maxVal - minVal)
+const pad = 4
+const pts = vals.map((v, i) => {
+  const x = Math.round((i / (vals.length - 1)) * (width - pad * 2) + pad)
+  const y = Math.round(height - pad - ((v - minVal) / span) * (height - pad * 2))
+  return `${x},${y}`
+})
+const linePoints = pts.join(' ')
+const areaPoints = `${pad},${height} ${linePoints} ${width - pad},${height}`
+</script>
+
+<svg viewBox="0 0 {{ width }} {{ height }}" class="w-full" style="height: {{ height }}px;" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="sg-{{ id }}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{{ color }}" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="{{ color }}" stop-opacity="0.02" />
+    </linearGradient>
+  </defs>
+  <polygon points="{{ areaPoints }}" fill="url(#sg-{{ id }})" />
+  <polyline points="{{ linePoints }}" fill="none" stroke="{{ color }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

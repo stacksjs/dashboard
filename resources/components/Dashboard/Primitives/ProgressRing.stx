@@ -1,0 +1,22 @@
+{{-- ProgressRing: Circular SVG gauge for completion & telemetry tiles. --}}
+<script server>
+const value = Number($props.value ?? 0)
+const max = Math.max(1, Number($props.max ?? 100))
+const size = Math.max(24, Number($props.size ?? 64))
+const strokeWidth = Math.max(2, Number($props.strokeWidth ?? 6))
+const color = String($props.color ?? '#0A84FF')
+const pct = Math.max(0, Math.min(1, value / max))
+const radius = (size - strokeWidth) / 2
+const circumference = 2 * Math.PI * radius
+const dashOffset = (circumference * (1 - pct)).toFixed(2)
+</script>
+
+<div class="inline-flex relative items-center justify-center" style="width: {{ size }}px; height: {{ size }}px;">
+  <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 {{ size }} {{ size }}" class="-rotate-90">
+    <circle cx="{{ size / 2 }}" cy="{{ size / 2 }}" r="{{ radius }}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="{{ strokeWidth }}" />
+    <circle cx="{{ size / 2 }}" cy="{{ size / 2 }}" r="{{ radius }}" fill="none" stroke="{{ color }}" stroke-width="{{ strokeWidth }}" stroke-linecap="round" stroke-dasharray="{{ circumference.toFixed(2) }}" stroke-dashoffset="{{ dashOffset }}" />
+  </svg>
+  <div class="flex absolute inset-0 items-center justify-center">
+    <slot />
+  </div>
+</div>

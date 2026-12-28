@@ -1,0 +1,18 @@
+{{-- BarChart: Compact vertical bar series for telemetry & load tiles. --}}
+<script server>
+const height = Math.max(20, Number($props.height ?? 44))
+const color = String($props.color ?? 'rgba(255,255,255,0.22)')
+const activeColor = String($props.activeColor ?? '#0A84FF')
+const rawValues = Array.isArray($props.values) ? $props.values.map(Number).filter(Number.isFinite) : [20, 30, 25, 40]
+const maxVal = Math.max(1, ...rawValues)
+const bars = rawValues.map((v, idx) => ({
+  pct: Math.max(10, Math.round((v / maxVal) * 100)),
+  fill: idx === rawValues.length - 1 ? activeColor : color,
+}))
+</script>
+
+<div class="flex gap-1 items-end w-full" style="height: {{ height }}px;">
+  @foreach(bars as bar)
+    <div class="flex-1 rounded-t-sm" style="height: {{ bar.pct }}%; background-color: {{ bar.fill }};"></div>
+  @endforeach
+</div>
