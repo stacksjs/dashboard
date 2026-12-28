@@ -97,6 +97,73 @@ describe('Multi-Board & Tile CRUD + Leaderboard Daily Trends, Streaks & Model Br
     expect(delAgain.status).toBe(404)
   })
 
+  test('edits tile title/settings with SSRF guard and exports/imports boards cleanly without secrets', async () => {
+    const db = openDashboardDb(dbPath)
+    seedDashboardDatabase(db)
+
+    // Pick first tile on studio board
+    const studioRes = await handleDashboardApiRequest(new Request('http://localhost/api/boards/studio'), db)
+    const studio = await studioRes.json() as { tiles: Array<{ id: number; tileKey: string; position: string }> }
+    const weatherTile = studio.tiles[0]!
+
+    // SSRF guard rejects cloud metadata URL in tile settings
+    const badPatch = await handleDashboardApiRequest(new Request(`http://localhost/api/tiles/${weatherTile.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { url: 'http://169.254.169.254/latest/meta-data/' } }),
+    }), db)
+    expect(badPatch.status).toBe(422)
+
+    // Valid PATCH updates title, refreshIntervalSeconds, and settings
+    const okPatch = await handleDashboardApiRequest(new Request(`http://localhost/api/tiles/${weatherTile.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Santa Monica',
+        refreshIntervalSeconds: 300,
+        settings: { lat: 34.0195, lng: -118.4912, city: 'Santa Monica' },
+      }),
+    }), db)
+    expect(okPatch.status).toBe(200)
+    const patched = await okPatch.json() as { tile: { title: string; refreshIntervalSeconds: number; settings: Record<string, unknown> } }
+    expect(patched.tile.title).toBe('Santa Monica')
+    expect(patched.tile.refreshIntervalSeconds).toBe(300)
+    expect(patched.tile.settings.city).toBe('Santa Monica')
+
+    // Export board bundle
+    const exportRes = await handleDashboardApiRequest(new Request('http://localhost/api/boards/studio/export'), db)
+    expect(exportRes.status).toBe(200)
+    expect(exportRes.headers.get('content-disposition')).toContain('studio-board.json')
+    const exported = await exportRes.json() as { version: number; board: { slug: string; name: string }; tiles: Array<{ title: string }> }
+    expect(exported.version).toBe(1)
+    expect(exported.tiles[0]?.title).toBe('Santa Monica')
+
+    // Import exported bundle -> auto-disambiguates slug & persists all tiles
+    const importRes = await handleDashboardApiRequest(new Request('http://localhost/api/boards/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(exported),
+    }), db)
+    expect(importRes.status).toBe(201)
+    const imported = await importRes.json() as { board: { slug: string }; tileCount: number }
+    expect(imported.board.slug).toBe('studio-2')
+    expect(imported.tileCount).toBe(exported.tiles.length)
+
+    // Colliding tile positions on import -> 409
+    const badImport = await handleDashboardApiRequest(new Request('http://localhost/api/boards/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        board: { name: 'Bad Import', columns: 4, rows: 4 },
+        tiles: [
+          { type: 'world-clocks', title: 'A', position: 'a1:b1' },
+          { type: 'world-clocks', title: 'B', position: 'b1:c1' },
+        ],
+      }),
+    }), db)
+    expect(badImport.status).toBe(409)
+  })
+
   test('computes dailyTrend, modelBreakdown, streakDays, and topModel on AI leaderboard', () => {
     const db = openDashboardDb(dbPath)
     seedDashboardDatabase(db)

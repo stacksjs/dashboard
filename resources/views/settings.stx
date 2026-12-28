@@ -70,6 +70,8 @@ const boardList = state<BoardSummaryItem[]>({{ boards }})
 const newBoardName = state('')
 const newBoardCols = state(5)
 const newBoardRows = state(4)
+const showImportBoard = state(false)
+const importBoardJson = state('')
 
 const selectedBoard = state('studio')
 const themeMode = state<'auto' | 'dark' | 'light' | 'device'>('auto')
@@ -245,6 +247,38 @@ async function removeBoard(slug: string): Promise<void> {
   if (selectedBoard() === slug) selectedBoard.set('studio')
   await loadTeamAndAccounts()
   setStatus(`Deleted board "${slug}".`)
+}
+
+async function importBoardFromJson(): Promise<void> {
+  setStatus('')
+  const raw = importBoardJson().trim()
+  if (!raw) {
+    setStatus('Paste an exported board JSON bundle first.', true)
+    return
+  }
+  let parsed: Record<string, unknown>
+  try {
+    parsed = JSON.parse(raw) as Record<string, unknown>
+  }
+  catch {
+    setStatus('Invalid JSON in board import payload.', true)
+    return
+  }
+  const res = await dashboardApiFetch('/api/boards/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(parsed),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; board?: BoardSummaryItem; tileCount?: number; error?: string }
+  if (!res.ok) {
+    setStatus(data.error || 'Could not import board bundle.', true)
+    return
+  }
+  importBoardJson.set('')
+  showImportBoard.set(false)
+  await loadTeamAndAccounts()
+  if (data.board?.slug) selectedBoard.set(data.board.slug)
+  setStatus(`Imported "${data.board?.name ?? 'board'}" (${data.tileCount ?? 0} tile(s)).`)
 }
 
 async function addTeamMember(): Promise<void> {
@@ -705,7 +739,16 @@ onMount(() => {
           <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Save board settings</button>
 
           <div class="flex flex-col gap-2 pt-3 border-t border-white/10">
-            <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Manage Boards</span>
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Manage Boards</span>
+              <button type="button" @click="showImportBoard.set(!showImportBoard())" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[10px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full">
+                <span :text="showImportBoard() ? 'Cancel Import' : 'Import JSON'"></span>
+              </button>
+            </div>
+            <div :if="showImportBoard()" class="flex flex-col gap-2 p-3 rounded-xl dash-well">
+              <textarea x-model="importBoardJson" rows="4" placeholder='Paste exported {"version":1,"board":{...},"tiles":[...]} JSON' class="px-3 py-2 font-mono text-[11px] text-white bg-black/50 border border-white/15 rounded-xl"></textarea>
+              <button type="button" @click="importBoardFromJson()" class="px-3 py-1.5 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl">Import Board Bundle</button>
+            </div>
             <div class="flex flex-wrap gap-2 items-center">
               <input x-model.trim="newBoardName" placeholder="New board name (e.g. Growth)" class="flex-1 px-3 py-1.5 min-w-[160px] text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
               <input x-model.number="newBoardCols" type="number" min="1" max="12" aria-label="Columns" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
@@ -716,7 +759,8 @@ onMount(() => {
             <template :for="b in boardList()">
               <div class="flex gap-2 items-center justify-between px-3 py-1.5 rounded-xl dash-well">
                 <a :href="`/?board=${b.slug}`" class="font-medium text-white text-xs hover:text-[#64D2FF] transition" :text="`${b.name} (${b.columns}×${b.rows})`"></a>
-                <div class="flex gap-2 items-center">
+                <div class="flex gap-1.5 items-center">
+                  <a :href="`/api/boards/${b.slug}/export`" download class="px-2 py-0.5 font-medium text-[10px] text-white/75 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg">Export</a>
                   <span :if="b.isDefault" class="px-2 py-0.5 text-[10px] text-white/60 bg-white/10 rounded-full">Default</span>
                   <button :if="!b.isDefault" type="button" @click="removeBoard(b.slug)" class="px-2 py-0.5 font-medium text-[#FF453A] text-[10px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-lg">Delete</button>
                 </div>

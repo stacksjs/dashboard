@@ -18,6 +18,13 @@ const tiles = board?.tiles ?? []
 const boardSlugs = boards.map(b => b.slug)
 const initialRotationSec = board?.rotationSeconds ?? 0
 const initialEditTileId = tiles[0]?.id ?? 1
+const initialTileMeta = tiles.map(t => ({
+  id: t.id,
+  title: t.title,
+  position: t.position,
+  refreshIntervalSeconds: t.refreshIntervalSeconds,
+  settings: t.settings ?? {},
+}))
 const pageTitle = `${board?.name ?? 'Stacks Dashboard'} — Stacks Dashboard`
 </script>
 
@@ -31,8 +38,20 @@ const rotationPaused = state(false)
 const connectionStatus = state<'connected' | 'reconnecting' | 'polling'>('connected')
 const pairModalOpen = state(false)
 const editorOpen = state(false)
+interface EditableTileMeta {
+  id: number
+  title: string
+  position: string
+  refreshIntervalSeconds: number
+  settings: Record<string, unknown>
+}
+
+const tileMetaList = state<EditableTileMeta[]>({{ initialTileMeta }})
 const editTileId = state<number>({{ initialEditTileId }})
-const editTilePos = state('a1:b1')
+const editTileTitle = state<string>({{ tiles[0]?.title ?? '' }})
+const editTilePos = state<string>({{ tiles[0]?.position ?? 'a1:b1' }})
+const editTileRefresh = state<number>({{ tiles[0]?.refreshIntervalSeconds ?? 60 }})
+const editTileSettingsJson = state<string>({{ JSON.stringify(tiles[0]?.settings ?? {}, null, 2) }})
 const newTileType = state('metrics-sparkline')
 const newTileTitle = state('')
 const newTilePos = state('a1:a1')
@@ -66,15 +85,49 @@ function setEditorFeedback(msg: string, isErr = false): void {
   editorError.set(isErr)
 }
 
-async function saveTilePosition(): Promise<void> {
+function loadTileIntoEditor(id: number): void {
+  const found = tileMetaList().find(t => t.id === id)
+  if (!found) return
+  editTileTitle.set(found.title)
+  editTilePos.set(found.position)
+  editTileRefresh.set(found.refreshIntervalSeconds)
+  editTileSettingsJson.set(JSON.stringify(found.settings ?? {}, null, 2))
+}
+
+effect(() => {
+  loadTileIntoEditor(Number(editTileId()))
+})
+
+async function saveTileChanges(): Promise<void> {
   setEditorFeedback('')
-  const res = await dashboardApiFetch(`/api/tiles/${editTileId()}/position`, {
+  let parsedSettings: Record<string, unknown> = {}
+  const rawSettings = editTileSettingsJson().trim()
+  if (rawSettings) {
+    try {
+      const val = JSON.parse(rawSettings)
+      if (!val || typeof val !== 'object' || Array.isArray(val)) {
+        setEditorFeedback('Tile settings must be a JSON object.', true)
+        return
+      }
+      parsedSettings = val as Record<string, unknown>
+    }
+    catch {
+      setEditorFeedback('Invalid JSON in tile settings.', true)
+      return
+    }
+  }
+  const res = await dashboardApiFetch(`/api/tiles/${editTileId()}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ position: editTilePos().trim().toLowerCase() }),
+    body: JSON.stringify({
+      title: editTileTitle().trim() || undefined,
+      position: editTilePos().trim().toLowerCase(),
+      refreshIntervalSeconds: Math.max(15, Number(editTileRefresh()) || 60),
+      settings: parsedSettings,
+    }),
   })
   const data = await res.json() as { ok?: boolean; error?: string }
-  setEditorFeedback(data.ok ? 'Tile position updated — reloading board.' : (data.error || 'Position conflict.'), !data.ok)
+  setEditorFeedback(data.ok ? 'Tile updated — reloading board.' : (data.error || 'Could not update tile.'), !data.ok)
   if (data.ok) navigate(`/?board=${encodeURIComponent(currentSlug())}`)
 }
 
@@ -281,15 +334,23 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <p class="text-slate-400 text-xs">Move, add, or remove tiles using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
 
       <div class="flex flex-col gap-2.5 p-3.5 bg-white/5 border border-white/10 rounded-2xl">
-        <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Move or Remove Tile</span>
+        <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Edit or Remove Tile</span>
         <select x-model.number="editTileId" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
           @foreach(tiles as t)
             <option value="{{ t.id }}">{{ t.title }} ({{ t.position }})</option>
           @endforeach
         </select>
-        <input x-model.trim="editTilePos" placeholder="a1:b2" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+        <input x-model.trim="editTileTitle" placeholder="Tile title" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
         <div class="flex gap-2">
-          <button type="button" @click="saveTilePosition()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Apply Coordinate</button>
+          <input x-model.trim="editTilePos" placeholder="a1:b2" class="flex-1 px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          <input x-model.number="editTileRefresh" type="number" min="15" max="86400" aria-label="Refresh seconds" placeholder="60s" class="px-2.5 py-2 w-24 font-mono text-center text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+        </div>
+        <label class="flex flex-col gap-1 text-[10px] text-white/55">
+          <span>Tile Settings (JSON — city/coords, githubUser, repo, urls)</span>
+          <textarea x-model="editTileSettingsJson" rows="4" class="px-3 py-2 font-mono text-[11px] text-white bg-black/40 border border-white/15 rounded-xl"></textarea>
+        </label>
+        <div class="flex gap-2">
+          <button type="button" @click="saveTileChanges()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Save Tile</button>
           <button type="button" @click="removeSelectedTile()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Remove</button>
         </div>
       </div>
