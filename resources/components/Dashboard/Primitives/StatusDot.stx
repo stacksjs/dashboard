@@ -1,0 +1,18 @@
+{{-- StatusDot: Compact colored health/activity status dot. --}}
+<script server>
+const status = String($props.status ?? 'operational')
+const pulse = String($props.pulse ?? 'false') === 'true'
+const size = Math.max(4, Number($props.size ?? 6))
+const color = status === 'outage' || status === 'error'
+  ? '#FF453A'
+  : status === 'degraded' || status === 'warning'
+    ? '#FF9F0A'
+    : status === 'accent' || status === 'info'
+      ? '#64D2FF'
+      : status === 'muted' || status === 'idle'
+        ? 'rgba(255,255,255,0.32)'
+        : '#30D158'
+const dotStyle = `width: ${size}px; height: ${size}px; background-color: ${color}; box-shadow: 0 0 8px ${color};`
+</script>
+
+<span class="inline-block rounded-full shrink-0 {{ pulse ? 'animate-pulse' : '' }}" style="{{ dotStyle }}" aria-hidden="true"></span>

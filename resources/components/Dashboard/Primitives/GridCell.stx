@@ -1,0 +1,13 @@
+{{-- GridCell: Positions a child tile on a Spatie Bento Grid using coordinate strings (e.g. a1:b2). --}}
+<script server>
+import { parseGridPosition } from '~/app/Dashboard/GridPosition'
+
+const position = String($props.position ?? 'a1')
+const extraClass = String($props.class ?? '')
+const parsed = parseGridPosition(position)
+const cellStyle = `grid-column: ${parsed.css.gridColumn}; grid-row: ${parsed.css.gridRow}; min-width: 0; min-height: 0;`
+</script>
+
+<div class="{{ extraClass }}" style="{{ cellStyle }}">
+  <slot />
+</div>

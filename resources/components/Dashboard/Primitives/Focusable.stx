@@ -1,0 +1,9 @@
+{{-- Focusable: Interactive Liquid Glass tile wrapper supporting keyboard & tvOS focus. --}}
+<script server>
+const extraClass = String($props.class ?? '')
+const material = String($props.material ?? 'glass')
+</script>
+
+<div tabindex="0" data-material="{{ material }}" class="{{ extraClass }}">
+  <slot />
+</div>

@@ -1,0 +1,12 @@
+{{-- Grid: Spatie-style 2D Bento CSS Grid container for DashboardTile GridCells. --}}
+<script server>
+const columns = Math.max(1, Number($props.columns ?? 5))
+const rows = Math.max(1, Number($props.rows ?? 4))
+const gap = Math.max(0, Number($props.gap ?? 16))
+const extraClass = String($props.class ?? '')
+const gridStyle = `display: grid; grid-template-columns: repeat(${columns}, minmax(0, 1fr)); grid-template-rows: repeat(${rows}, minmax(0, 1fr)); gap: ${gap}px;`
+</script>
+
+<div class="{{ extraClass }}" style="{{ gridStyle }}">
+  <slot />
+</div>
