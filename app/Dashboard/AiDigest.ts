@@ -46,6 +46,8 @@ export function formatLeaderboardCsv(leaderboard: AiLeaderboardPayload): string 
     'claude_tokens',
     'codex_tokens',
     'gemini_tokens',
+    'openrouter_tokens',
+    'cursor_tokens',
     'last_synced_at',
   ]
 
@@ -71,6 +73,8 @@ export function formatLeaderboardCsv(leaderboard: AiLeaderboardPayload): string 
       byProv.get('claude') ?? 0,
       byProv.get('codex') ?? 0,
       byProv.get('gemini') ?? 0,
+      byProv.get('openrouter') ?? 0,
+      byProv.get('cursor') ?? 0,
       m.lastSyncedAt ?? '',
     ].map(escapeCsvCell).join(',')
   })

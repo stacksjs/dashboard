@@ -90,7 +90,7 @@ const noticeError = state(false)
 const teamMembers = state<TeamMemberItem[]>([])
 const aiAccounts = state<AiAccountItem[]>([])
 const selectedMemberId = state(1)
-const aiProvider = state<'claude' | 'codex' | 'gemini'>('claude')
+const aiProvider = state<'claude' | 'codex' | 'gemini' | 'openrouter' | 'cursor'>('claude')
 const aiMode = state<'cloud_api' | 'local_cli'>('cloud_api')
 const aiLabel = state('')
 const aiExternalId = state('')
@@ -114,6 +114,8 @@ const providerHeadline = derived(() => {
   const p = aiProvider()
   if (p === 'codex') return 'OpenAI / Codex / ChatGPT'
   if (p === 'gemini') return 'Google / Antigravity / Gemini'
+  if (p === 'openrouter') return 'OpenRouter'
+  if (p === 'cursor') return 'Cursor IDE'
   return 'Anthropic / Claude'
 })
 
@@ -121,6 +123,8 @@ const secretPlaceholder = derived(() => {
   const p = aiProvider()
   if (p === 'codex') return 'sk-admin-... (OpenAI Organization Admin Key)'
   if (p === 'gemini') return 'AIzaSy... or ya29.... (Gemini API Key / OAuth)'
+  if (p === 'openrouter') return 'sk-or-v1-... (OpenRouter Key)'
+  if (p === 'cursor') return 'key_... (Cursor Admin Key or use Local CLI Sync)'
   return 'sk-ant-admin01-... (Anthropic Admin Key)'
 })
 
@@ -585,8 +589,8 @@ onMount(() => {
           </div>
         </div>
 
-        {{-- Three First-Class Provider Cards --}}
-        <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
+        {{-- First-Class Provider Cards --}}
+        <div class="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
           <button
             type="button"
             @click="aiProvider.set('claude')"
@@ -605,10 +609,10 @@ onMount(() => {
             :class="aiProvider() === 'codex' ? 'text-left p-4 rounded-2xl bg-[#FF9F0A]/20 border border-[#FF9F0A]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
           >
             <div class="flex items-center justify-between w-full">
-              <span class="font-semibold text-sm text-white">OpenAI / Codex / ChatGPT</span>
+              <span class="font-semibold text-sm text-white">OpenAI / Codex</span>
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#FF9F0A] rounded-full"></span>
             </div>
-            <span class="text-[11px] text-white/65">OpenAI Organization Usage API (<code class="font-mono text-white/90">ADMIN_API_KEY</code>) or Codex CLI / ChatGPT local push.</span>
+            <span class="text-[11px] text-white/65">OpenAI Organization Usage API (<code class="font-mono text-white/90">ADMIN_API_KEY</code>) or Codex CLI local push.</span>
           </button>
 
           <button
@@ -617,10 +621,34 @@ onMount(() => {
             :class="aiProvider() === 'gemini' ? 'text-left p-4 rounded-2xl bg-[#30D158]/20 border border-[#30D158]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
           >
             <div class="flex items-center justify-between w-full">
-              <span class="font-semibold text-sm text-white">Google / Antigravity / Gemini</span>
+              <span class="font-semibold text-sm text-white">Antigravity / Gemini</span>
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#30D158] rounded-full"></span>
             </div>
-            <span class="text-[11px] text-white/65">Gemini API / Cloud Monitoring or local Antigravity session usage push.</span>
+            <span class="text-[11px] text-white/65">Gemini API or local Antigravity session usage push (<code class="font-mono text-white/90">transcript.jsonl</code>).</span>
+          </button>
+
+          <button
+            type="button"
+            @click="aiProvider.set('openrouter')"
+            :class="aiProvider() === 'openrouter' ? 'text-left p-4 rounded-2xl bg-[#BF5AF2]/20 border border-[#BF5AF2]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+          >
+            <div class="flex items-center justify-between w-full">
+              <span class="font-semibold text-sm text-white">OpenRouter</span>
+              <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#BF5AF2] rounded-full"></span>
+            </div>
+            <span class="text-[11px] text-white/65">OpenRouter key (<code class="font-mono text-white/90">sk-or-v1-...</code>) with daily <code class="font-mono text-white/90">/api/v1/activity</code> polling.</span>
+          </button>
+
+          <button
+            type="button"
+            @click="aiProvider.set('cursor')"
+            :class="aiProvider() === 'cursor' ? 'text-left p-4 rounded-2xl bg-[#64D2FF]/20 border border-[#64D2FF]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+          >
+            <div class="flex items-center justify-between w-full">
+              <span class="font-semibold text-sm text-white">Cursor IDE</span>
+              <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#64D2FF] rounded-full"></span>
+            </div>
+            <span class="text-[11px] text-white/65">Local Cursor usage sync (aggregate counts only) or optional Team Admin endpoint.</span>
           </button>
         </div>
 
