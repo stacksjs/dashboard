@@ -34,11 +34,11 @@ onMount(() => {
 })
 </script>
 
-<SafeAreaView class="flex-1 flex-col items-center justify-center bg-[#07090F] gap-8">
-  <Text class="text-[48px] font-bold text-white">Connect Stacks Dashboard</Text>
-  <View class="p-10 rounded-3xl bg-[#10141F] border border-indigo-400/30 items-center gap-4" material="glass">
-    <Text class="text-[20px] uppercase tracking-widest text-slate-400">Pairing Code</Text>
-    <Text class="text-[76px] font-bold font-mono tracking-widest text-indigo-300" :text="pairingCode()" />
+<SafeAreaView class="flex-1 flex-col gap-8 items-center justify-center bg-[#07090F]">
+  <Text class="font-bold text-[48px] text-white">Connect Stacks Dashboard</Text>
+  <View class="gap-4 items-center p-10 bg-[#10141F] border border-indigo-400/30 rounded-3xl" material="glass">
+    <Text class="text-[20px] text-slate-400 tracking-widest uppercase">Pairing Code</Text>
+    <Text class="font-bold font-mono text-[76px] text-indigo-300 tracking-widest" :text="pairingCode()" />
     <Text class="text-[22px] text-slate-300" :text="statusMsg()" />
   </View>
 </SafeAreaView>

@@ -1,8 +1,187 @@
-{{-- Settings.stx: Native macOS AppKit Settings for Stacks Dashboard. --}}
+{{-- Settings.stx: Native macOS AppKit Settings, Team Members, AI Account Connections & Apple TV Pairing. --}}
 <script client>
+interface DesktopAiAccount {
+  id: number
+  memberId: number
+  provider: string
+  connectionMode: 'cloud_api' | 'local_cli'
+  label: string
+  secretHint: string
+  lastSyncStatus: 'pending' | 'ok' | 'error'
+  lastSyncedAt: string | null
+  lastError: string | null
+}
+
+interface DesktopTeamMember {
+  id: number
+  name: string
+  githubHandle: string
+  role: string
+  accounts: DesktopAiAccount[]
+}
+
 const serverUrl = state('http://127.0.0.1:3280')
 const pairCode = state('')
 const notice = state('')
+const noticeIsError = state(false)
+
+const members = state<DesktopTeamMember[]>([])
+const accounts = state<DesktopAiAccount[]>([])
+const selectedMemberId = state(1)
+
+const newMemberName = state('')
+const newMemberGithub = state('')
+const newMemberRole = state('Core Engineer')
+
+const aiProvider = state<'claude' | 'codex' | 'gemini'>('claude')
+const aiMode = state<'cloud_api' | 'local_cli'>('cloud_api')
+const aiLabel = state('')
+const aiSecret = state('')
+const syncCommand = state('')
+
+const filteredAccounts = derived(() => accounts().filter(a => a.memberId === selectedMemberId()))
+
+function extractText(ev: unknown): string {
+  if (typeof ev === 'string') return ev
+  const obj = ev as Record<string, any> | null
+  return String(obj?.nativeEvent?.text ?? obj?.target?.value ?? '')
+}
+
+function showNotice(msg: string, isErr = false): void {
+  notice.set(msg)
+  noticeIsError.set(isErr)
+}
+
+function goBackToWallboard(): void {
+  const c = (globalThis as any).craft
+  c?.navigation?.back?.()
+}
+
+async function loadTeamData(): Promise<void> {
+  try {
+    const [mRes, aRes] = await Promise.all([
+      fetch('/api/team-members', { cache: 'no-store' }),
+      fetch('/api/ai-accounts', { cache: 'no-store' }),
+    ])
+    if (mRes.ok) {
+      const data = await mRes.json() as { members: DesktopTeamMember[] }
+      members.set(data.members ?? [])
+      if (data.members.length > 0 && !data.members.some(m => m.id === selectedMemberId())) {
+        selectedMemberId.set(data.members[0]!.id)
+      }
+    }
+    if (aRes.ok) {
+      const data = await aRes.json() as { accounts: DesktopAiAccount[] }
+      accounts.set(data.accounts ?? [])
+    }
+  }
+  catch {
+    showNotice('Could not reach embedded Dashboard API', true)
+  }
+}
+
+async function addMember(): Promise<void> {
+  const name = newMemberName().trim()
+  if (!name) {
+    showNotice('Enter a team member name first.', true)
+    return
+  }
+  const res = await fetch('/api/team-members', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      githubHandle: newMemberGithub().trim(),
+      role: newMemberRole().trim() || 'Engineer',
+    }),
+  })
+  const data = await res.json() as { ok?: boolean; member?: DesktopTeamMember; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Could not add team member.', true)
+    return
+  }
+  newMemberName.set('')
+  newMemberGithub.set('')
+  await loadTeamData()
+  if (data.member?.id) selectedMemberId.set(data.member.id)
+  showNotice(`Added ${data.member?.name ?? name}.`)
+}
+
+async function connectAccount(): Promise<void> {
+  syncCommand.set('')
+  const res = await fetch('/api/ai-accounts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      memberId: selectedMemberId(),
+      provider: aiProvider(),
+      connectionMode: aiMode(),
+      label: aiLabel().trim() || undefined,
+      secret: aiMode() === 'cloud_api' ? aiSecret().trim() : undefined,
+      config: aiMode() === 'local_cli' ? { localAgentCollect: true } : {},
+    }),
+  })
+  const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Failed to connect AI account.', true)
+    return
+  }
+  aiLabel.set('')
+  aiSecret.set('')
+  if (data.syncCommand && aiMode() === 'local_cli') {
+    syncCommand.set(data.syncCommand)
+  }
+  await loadTeamData()
+  showNotice(`Connected ${aiProvider().toUpperCase()} (${aiMode() === 'local_cli' ? 'Local CLI' : 'Cloud API'}).`)
+}
+
+async function testAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; message?: string; error?: string }
+  await loadTeamData()
+  showNotice(data.message || data.error || 'Credential check complete.', !data.ok)
+}
+
+async function syncAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/sync`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; inserted?: number; error?: string }
+  await loadTeamData()
+  showNotice(data.ok ? (data.error || `Synced ${data.inserted ?? 0} usage bucket(s).`) : (data.error || 'Sync failed.'), !data.ok)
+}
+
+async function rotateToken(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}/rotate-token`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
+  if (data.ok && data.syncCommand) {
+    syncCommand.set(data.syncCommand)
+    showNotice('Generated new one-line CLI sync command below.')
+  }
+  else {
+    showNotice(data.error || 'Token rotation failed.', true)
+  }
+}
+
+async function disconnectAccount(id: number): Promise<void> {
+  const res = await fetch(`/api/ai-accounts/${id}`, { method: 'DELETE' })
+  if (res.ok) {
+    await loadTeamData()
+    showNotice('AI account disconnected.')
+  }
+}
+
+async function copySyncCmd(): Promise<void> {
+  const cmd = syncCommand()
+  if (!cmd) return
+  try {
+    const c = (globalThis as any).craft
+    if (c?.clipboard?.writeText) await c.clipboard.writeText(cmd)
+    else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) await navigator.clipboard.writeText(cmd)
+    showNotice('Sync command copied to clipboard.')
+  }
+  catch {
+    showNotice('Copy the sync command from the box above.')
+  }
+}
 
 async function confirmTvPairing(): Promise<void> {
   const code = pairCode().trim().toUpperCase()
@@ -14,24 +193,95 @@ async function confirmTvPairing(): Promise<void> {
       body: JSON.stringify({ boardSlug: 'studio' }),
     })
     const body = await res.json() as { ok?: boolean; error?: string }
-    notice.set(body.ok ? 'Apple TV paired to Studio Wallboard!' : (body.error || 'Pairing failed'))
+    showNotice(body.ok ? 'Apple TV paired to Studio Wallboard!' : (body.error || 'Pairing failed'), !body.ok)
   }
   catch {
-    notice.set('Could not reach Dashboard API')
+    showNotice('Could not reach Dashboard API', true)
   }
 }
+
+onMount(() => {
+  void loadTeamData()
+})
 </script>
 
-<View class="flex-1 flex-col bg-[#07090F] p-6 gap-5">
-  <Text class="text-[20px] font-semibold text-white">Stacks Dashboard Settings</Text>
-  <View class="flex-col gap-2 p-4 rounded-2xl bg-[#10141F] border border-white/10">
-    <Text class="text-[12px] font-semibold text-slate-400 uppercase">Dashboard Server URL</Text>
-    <TextInput :value="serverUrl()" placeholder="http://127.0.0.1:3280" />
+<ScrollView class="flex-1 bg-[#07090F]" testID="macos-settings">
+  <View class="flex-col gap-5 p-6">
+    <View class="flex-row items-center justify-between">
+      <View class="flex-row gap-3 items-center">
+        <Button title="← Wallboard" @click="goBackToWallboard()" />
+        <Text class="font-semibold text-[20px] text-white">Settings &amp; Team AI Accounts</Text>
+      </View>
+      <Text :if="notice()" :class="noticeIsError() ? 'text-[12px] text-[#FF453A]' : 'text-[12px] text-[#30D158]'" :text="notice()" />
+    </View>
+
+    {{-- Team Member Picker & Add Member --}}
+    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-white/60 uppercase">Team Members</Text>
+      <View class="flex-row flex-wrap gap-2">
+        <Button :for="m in members()" :title="`${m.name} (${m.accounts.length})`" @click="selectedMemberId.set(m.id)" />
+      </View>
+      <View class="flex-row gap-2 items-center">
+        <TextInput :value="newMemberName()" @input="newMemberName.set(extractText($event))" placeholder="New member name" testID="desktop-member-name" />
+        <TextInput :value="newMemberGithub()" @input="newMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="desktop-member-github" />
+        <Button title="Add Member" @click="addMember()" />
+      </View>
+    </View>
+
+    {{-- Connect AI Account Card --}}
+    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-white/60 uppercase">Connect AI Account (AES-256-GCM Encrypted)</Text>
+      <View class="flex-row gap-2 items-center">
+        <Button :title="aiProvider() === 'claude' ? '● Claude' : 'Claude'" @click="aiProvider.set('claude')" />
+        <Button :title="aiProvider() === 'codex' ? '● Codex / ChatGPT' : 'Codex / ChatGPT'" @click="aiProvider.set('codex')" />
+        <Button :title="aiProvider() === 'gemini' ? '● Antigravity / Gemini' : 'Antigravity / Gemini'" @click="aiProvider.set('gemini')" />
+      </View>
+      <View class="flex-row gap-2 items-center">
+        <Button :title="aiMode() === 'cloud_api' ? '● Cloud Admin API' : 'Cloud Admin API'" @click="aiMode.set('cloud_api')" />
+        <Button :title="aiMode() === 'local_cli' ? '● Local CLI / Subscription' : 'Local CLI / Subscription'" @click="aiMode.set('local_cli')" />
+      </View>
+      <TextInput :value="aiLabel()" @input="aiLabel.set(extractText($event))" placeholder="Account label (optional)" testID="desktop-ai-label" />
+      <TextInput :if="aiMode() === 'cloud_api'" :value="aiSecret()" @input="aiSecret.set(extractText($event))" placeholder="API Key / OAuth Token (encrypted at rest)" secureTextEntry="true" testID="desktop-ai-secret" />
+      <Text :if="aiMode() === 'local_cli'" class="text-[12px] text-white/65">Collects aggregate token &amp; session counts only — prompts are never read or transmitted.</Text>
+      <Button title="Connect AI Account" @click="connectAccount()" />
+    </View>
+
+    {{-- One-Line Local CLI Sync Command --}}
+    <View :if="syncCommand()" class="flex-col gap-2 p-4 bg-[#30D158]/15 border border-[#30D158]/40 rounded-2xl" material="glass">
+      <View class="flex-row items-center justify-between">
+        <Text class="font-semibold text-[#30D158] text-[12px] uppercase">One-Line Local CLI Sync Command</Text>
+        <Button title="Copy Command" @click="copySyncCmd()" />
+      </View>
+      <Text class="font-mono text-[11px] text-white" :text="syncCommand()" />
+    </View>
+
+    {{-- Connected Accounts List --}}
+    <View class="flex-col gap-2.5 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-white/60 uppercase">Connected Accounts</Text>
+      <Text :if="filteredAccounts().length === 0" class="text-[12px] text-white/55">No AI accounts linked for this member yet.</Text>
+      <View :for="acct in filteredAccounts()" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
+        <View class="flex-col gap-0.5">
+          <Text class="font-semibold text-[13px] text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()} (${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'})`" />
+          <Text class="font-mono text-[11px] text-white/60" :text="`Status: ${acct.lastSyncStatus}${acct.secretHint ? ` · Key ${acct.secretHint}` : ''}${acct.lastError ? ` · ${acct.lastError}` : ''}`" />
+        </View>
+        <View class="flex-row gap-1.5">
+          <Button title="Test" @click="testAccount(acct.id)" />
+          <Button title="Sync" @click="syncAccount(acct.id)" />
+          <Button title="CLI Cmd" @click="rotateToken(acct.id)" />
+          <Button title="Remove" @click="disconnectAccount(acct.id)" />
+        </View>
+      </View>
+    </View>
+
+    {{-- Server URL & Apple TV Pairing --}}
+    <View class="flex-col gap-2 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-slate-400 uppercase">Dashboard Server URL</Text>
+      <TextInput :value="serverUrl()" @input="serverUrl.set(extractText($event))" placeholder="http://127.0.0.1:3280" />
+    </View>
+    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-slate-400 uppercase">Pair Apple TV (6-Character Code)</Text>
+      <TextInput :value="pairCode()" @input="pairCode.set(extractText($event))" placeholder="ABCD12" testID="desktop-tv-code" />
+      <Button title="Confirm Apple TV Pairing" @click="confirmTvPairing()" />
+    </View>
   </View>
-  <View class="flex-col gap-3 p-4 rounded-2xl bg-[#10141F] border border-white/10">
-    <Text class="text-[12px] font-semibold text-slate-400 uppercase">Pair Apple TV (6-Character Code)</Text>
-    <TextInput :value="pairCode()" placeholder="ABCD12" />
-    <Button title="Confirm Apple TV Pairing" @click="confirmTvPairing()" />
-    <Text :if="notice()" class="text-[12px] text-emerald-400" :text="notice()" />
-  </View>
-</View>
+</ScrollView>
