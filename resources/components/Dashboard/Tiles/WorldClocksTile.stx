@@ -1,0 +1,37 @@
+{{-- WorldClocksTile: Live multi-timezone studio clock list for Engineering Ops boards. --}}
+<script server>
+const data = $props.data ?? {}
+const zones = Array.isArray(data.zones) && data.zones.length > 0
+  ? data.zones.slice(0, 4)
+  : [
+      { city: 'Los Angeles', tz: 'America/Los_Angeles' },
+      { city: 'New York', tz: 'America/New_York' },
+      { city: 'Antwerp', tz: 'Europe/Brussels' },
+      { city: 'Tokyo', tz: 'Asia/Tokyo' },
+    ]
+
+const now = new Date()
+const rows = zones.map((z: { city?: string; tz?: string }) => {
+  const tz = z.tz || 'UTC'
+  let time = '--:--'
+  try {
+    time = new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: tz,
+    }).format(now)
+  }
+  catch {}
+  return { city: z.city || tz, time }
+})
+</script>
+
+<View class="flex flex-1 flex-col gap-1.5 justify-between">
+  @foreach(rows as row)
+    <View class="flex flex-row gap-2 items-center justify-between px-2.5 py-1.5 rounded-2xl dash-well">
+      <Text class="font-medium text-white/80 text-xs truncate tvos:text-base">{{ row.city }}</Text>
+      <Text class="font-mono font-semibold tabular-nums text-white text-xs tvos:text-base">{{ row.time }}</Text>
+    </View>
+  @endforeach
+</View>

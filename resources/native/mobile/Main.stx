@@ -48,6 +48,13 @@ const downloadsSub = state('665 org pkgs · 15 orgs')
 const nowTrack = state('Midnight City (Instrumental)')
 const nowArtist = state('M83 · Apple Music')
 
+const opsDeployHeadline = state('stacks-dashboard · prod · 6m ago')
+const opsTasksHeadline = state('5 / 7 sprint priorities complete')
+const opsLatencyText = state('34ms')
+const opsLatencySub = state('Global P95 · -11.2%')
+const opsTelemetryText = state('24% CPU · 48% RAM')
+const opsTelemetrySub = state('61% Disk · 142h uptime')
+
 function tick(): void {
   clockText.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
 }
@@ -123,6 +130,21 @@ async function loadBoard(slug: 'studio' | 'ops' = activeBoard()): Promise<void> 
       else if (tile.type === 'now-playing') {
         nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
         nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.source ?? 'Apple Music'}`)
+      }
+      else if (tile.type === 'deploy-feed') {
+        const deploys = Array.isArray(tile.data.deploys) ? tile.data.deploys : []
+        if (deploys[0]) opsDeployHeadline.set(`${deploys[0].app} · ${deploys[0].env} · ${deploys[0].ago}`)
+      }
+      else if (tile.type === 'tasks-markdown') {
+        opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
+      }
+      else if (tile.type === 'metrics-sparkline') {
+        opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
+        opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
+      }
+      else if (tile.type === 'system-telemetry') {
+        opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
+        opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
       }
     }
     statusText.set(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
@@ -244,6 +266,30 @@ onMount(() => {
           <Text class="text-[12px] text-slate-600 dark:text-white/70">Tap to connect Claude, Codex / ChatGPT, or Antigravity / Gemini in Settings.</Text>
         </View>
       </Pressable>
+
+      {{-- Engineering Ops Cards (shown when Engineering Ops board is active) --}}
+      <View :if="activeBoard() === 'ops'" class="flex-col gap-3">
+        <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Production Deploys</Text>
+          <Text class="font-semibold text-[15px] text-slate-900 dark:text-white" :text="opsDeployHeadline()" />
+        </View>
+        <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <Text class="font-semibold text-[#0A84FF] text-[11px] uppercase dark:text-[#64D2FF]">P95 API Latency</Text>
+          <View class="flex-row items-baseline justify-between">
+            <Text class="font-bold font-mono tabular-nums text-[28px] text-slate-900 dark:text-white" :text="opsLatencyText()" />
+            <Text class="font-mono text-[#30D158] text-[13px]" :text="opsLatencySub()" />
+          </View>
+        </View>
+        <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <Text class="font-semibold text-[#FF9F0A] text-[11px] uppercase">Host Telemetry</Text>
+          <Text class="font-mono font-semibold text-[16px] text-slate-900 dark:text-white" :text="opsTelemetryText()" />
+          <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="opsTelemetrySub()" />
+        </View>
+        <View class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Sprint Priorities</Text>
+          <Text class="font-semibold text-[15px] text-slate-900 dark:text-white" :text="opsTasksHeadline()" />
+        </View>
+      </View>
 
       {{-- Los Angeles Time & Weather --}}
       <View class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">

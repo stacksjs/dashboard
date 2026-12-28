@@ -31,6 +31,28 @@ interface ProviderSummary {
   connectedCount: number
 }
 
+interface DailyTrendPoint {
+  date: string
+  label: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  pct: number
+}
+
+interface ModelBreakdownEntry {
+  model: string
+  provider: string
+  providerName: string
+  color: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  share: number
+}
+
 interface LeaderboardMember {
   rank: number
   id: number
@@ -41,6 +63,8 @@ interface LeaderboardMember {
   role: string
   color: string
   active: boolean
+  streakDays?: number
+  topModel?: string
   connectedProviders: string[]
   tokens: string
   tokensRaw: number
@@ -71,6 +95,8 @@ interface LeaderboardState {
     '30d': { totalTokens: string; totalCost: string }
   }
   providers: ProviderSummary[]
+  modelBreakdown: ModelBreakdownEntry[]
+  dailyTrend: DailyTrendPoint[]
   members: LeaderboardMember[]
   updatedAt: string
 }
@@ -93,6 +119,8 @@ const leaderboard = state<LeaderboardState>({
     { provider: 'codex', name: 'Codex', tokens: '0', tokensRaw: 0, cost: '$0.00', costUsd: 0, share: 0, color: '#FF9F0A', connectedCount: 0 },
     { provider: 'gemini', name: 'Gemini', tokens: '0', tokensRaw: 0, cost: '$0.00', costUsd: 0, share: 0, color: '#30D158', connectedCount: 0 },
   ],
+  modelBreakdown: [],
+  dailyTrend: [],
   members: [],
   updatedAt: '',
 })
@@ -253,6 +281,51 @@ onMount(() => {
         </div>
       </section>
 
+      <section class="grid gap-4 grid-cols-1 lg:grid-cols-2">
+        <div class="flex flex-col gap-3 p-5 rounded-3xl dash-tile">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-sm text-white">Daily Token Activity</h2>
+            <span class="font-mono text-white/55 text-xs" :text="activeWindow() === '30d' ? 'Last 14 days' : 'Last 7 days'"></span>
+          </div>
+          <div class="flex gap-2 items-end pt-2 h-32">
+            <template :for="day in leaderboard().dailyTrend">
+              <div class="flex flex-1 flex-col gap-1.5 items-center justify-end h-full min-w-0">
+                <span class="font-mono tabular-nums text-[9px] text-white/55 truncate" :text="day.tokensRaw > 0 ? day.tokens : ''"></span>
+                <div class="flex overflow-hidden items-end h-20 w-full bg-white/5 rounded-lg">
+                  <div :style="`height: ${day.pct}%;`" class="w-full bg-gradient-to-t from-[#0A84FF] to-[#64D2FF] rounded-t-md transition-all"></div>
+                </div>
+                <span class="font-mono text-[9px] text-white/50 truncate" :text="day.label"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3 p-5 rounded-3xl dash-tile">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-sm text-white">Top Models</h2>
+            <span class="font-mono text-white/55 text-xs" :text="`Window: ${activeWindow()}`"></span>
+          </div>
+          <div :if="leaderboard().modelBreakdown.length === 0" class="flex flex-1 items-center justify-center p-4 text-center text-white/50 text-xs rounded-2xl dash-well">
+            Model usage breakdown appears once tokens are synced.
+          </div>
+          <div :if="leaderboard().modelBreakdown.length > 0" class="flex flex-col gap-2">
+            <template :for="item in leaderboard().modelBreakdown">
+              <div class="flex gap-3 items-center justify-between px-3.5 py-2 rounded-2xl dash-well">
+                <div class="flex gap-2 items-center min-w-0">
+                  <span :style="`background-color: ${item.color};`" class="inline-block shrink-0 h-2 w-2 rounded-full"></span>
+                  <span class="font-mono text-white text-xs truncate" :text="item.model"></span>
+                  <span class="shrink-0 px-1.5 py-0.5 text-[10px] text-white/65 bg-white/10 rounded-full" :text="item.providerName"></span>
+                </div>
+                <div class="flex gap-2.5 items-center shrink-0 font-mono text-xs">
+                  <span class="font-semibold tabular-nums text-white" :text="item.tokens"></span>
+                  <span class="tabular-nums text-white/55" :text="`${item.cost} · ${item.share}%`"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </section>
+
       <section :if="!leaderboard().hasConnectedAccounts" class="flex flex-col gap-4 items-center justify-center p-10 text-center rounded-3xl dash-tile">
         <h2 class="font-semibold text-white text-xl">Connect your team's AI accounts</h2>
         <p class="max-w-lg text-sm text-white/65">
@@ -272,10 +345,12 @@ onMount(() => {
                 </div>
                 <img :if="member.avatar" :src="member.avatar" :alt="member.name" class="object-cover shrink-0 h-11 w-11 border border-white/25 rounded-full" />
                 <div class="flex flex-col min-w-0">
-                  <div class="flex gap-2 items-center">
+                  <div class="flex flex-wrap gap-2 items-center">
                     <span class="font-semibold text-base text-white truncate" :text="member.name"></span>
                     <span :if="member.githubHandle" class="font-mono text-white/55 text-xs" :text="`@${member.githubHandle}`"></span>
                     <span :if="member.active" class="px-2 py-0.5 font-medium text-[#30D158] text-[10px] bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">Active</span>
+                    <span :if="(member.streakDays ?? 0) > 0" class="px-2 py-0.5 font-medium font-mono text-[#FF9F0A] text-[10px] bg-[#FF9F0A]/15 border border-[#FF9F0A]/35 rounded-full" :text="`${member.streakDays}d streak`"></span>
+                    <span :if="member.topModel" class="px-2 py-0.5 font-mono text-[#64D2FF] text-[10px] bg-[#0A84FF]/15 rounded-full" :text="member.topModel"></span>
                   </div>
                   <span class="text-white/55 text-xs"><span :text="member.role"></span> · <span :text="member.model"></span> · <span :text="formatRelative(member.lastSyncedAt)"></span></span>
                 </div>

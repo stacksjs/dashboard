@@ -1,27 +1,43 @@
 <script server>
 import { getBoardBySlug, listBoards, openDashboardDb, seedDashboardDatabase } from '~/app/Dashboard/Database'
 import { resolveBoardTheme } from '~/app/Dashboard/SolarTheme'
+import { listTileDefinitions } from '~/app/Dashboard/TileRegistry'
 
 const db = openDashboardDb()
 seedDashboardDatabase(db)
 const boards = listBoards(db)
-const activeSlug = 'studio'
+const definitions = listTileDefinitions()
+const queryParams = typeof query !== 'undefined' ? query : {}
+const requestedSlug = String(queryParams.board ?? '').trim().toLowerCase()
+const activeSlug = requestedSlug && boards.some(b => b.slug === requestedSlug)
+  ? requestedSlug
+  : (boards[0]?.slug ?? 'studio')
 const board = getBoardBySlug(db, activeSlug) ?? getBoardBySlug(db, boards[0]?.slug ?? 'studio')
 const themeState = board ? resolveBoardTheme(board.theme, board.autoThemeLat, board.autoThemeLng) : { resolvedTheme: 'dark' }
 const tiles = board?.tiles ?? []
+const boardSlugs = boards.map(b => b.slug)
+const initialRotationSec = board?.rotationSeconds ?? 0
+const initialEditTileId = tiles[0]?.id ?? 1
 const pageTitle = `${board?.name ?? 'Stacks Dashboard'} — Stacks Dashboard`
 </script>
 
 <script client>
 import { dashboardApiFetch } from '~/resources/functions/dashboard-api'
 
-const currentSlug = state('studio')
+const currentSlug = state<string>({{ activeSlug }})
+const allBoardSlugs = state<string[]>({{ boardSlugs }})
+const rotationSeconds = state<number>({{ initialRotationSec }})
+const rotationPaused = state(false)
 const connectionStatus = state<'connected' | 'reconnecting' | 'polling'>('connected')
 const pairModalOpen = state(false)
 const editorOpen = state(false)
-const editTileId = state(1)
+const editTileId = state<number>({{ initialEditTileId }})
 const editTilePos = state('a1:b1')
+const newTileType = state('metrics-sparkline')
+const newTileTitle = state('')
+const newTilePos = state('a1:a1')
 const editorNotice = state('')
+const editorError = state(false)
 const pairCodeInput = state('')
 const pairNotice = state('')
 const lastUpdated = state('Live')
@@ -33,15 +49,68 @@ function cycleBackdrop(): void {
   backdropMode.set(next)
 }
 
+function nextBoardSlug(): string | null {
+  const slugs = allBoardSlugs()
+  if (slugs.length < 2) return null
+  const idx = slugs.indexOf(currentSlug())
+  return slugs[(idx + 1) % slugs.length] ?? null
+}
+
+function cycleBoard(): void {
+  const next = nextBoardSlug()
+  if (next) navigate(`/?board=${encodeURIComponent(next)}`)
+}
+
+function setEditorFeedback(msg: string, isErr = false): void {
+  editorNotice.set(msg)
+  editorError.set(isErr)
+}
+
 async function saveTilePosition(): Promise<void> {
-  editorNotice.set('')
+  setEditorFeedback('')
   const res = await dashboardApiFetch(`/api/tiles/${editTileId()}/position`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position: editTilePos().trim().toLowerCase() }),
   })
   const data = await res.json() as { ok?: boolean; error?: string }
-  editorNotice.set(data.ok ? 'Tile position updated.' : (data.error || 'Position conflict.'))
+  setEditorFeedback(data.ok ? 'Tile position updated — reloading board.' : (data.error || 'Position conflict.'), !data.ok)
+  if (data.ok) navigate(`/?board=${encodeURIComponent(currentSlug())}`)
+}
+
+async function addTile(): Promise<void> {
+  setEditorFeedback('')
+  const title = newTileTitle().trim()
+  const pos = newTilePos().trim().toLowerCase()
+  if (!title || !pos) {
+    setEditorFeedback('Enter a tile title and Spatie coordinate (e.g. a1:b1).', true)
+    return
+  }
+  const res = await dashboardApiFetch(`/api/boards/${currentSlug()}/tiles`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: newTileType(),
+      title,
+      position: pos,
+    }),
+  })
+  const data = await res.json() as { ok?: boolean; error?: string }
+  if (!res.ok) {
+    setEditorFeedback(data.error || 'Could not add tile (check coordinate collisions).', true)
+    return
+  }
+  newTileTitle.set('')
+  setEditorFeedback('Tile added — reloading board.')
+  navigate(`/?board=${encodeURIComponent(currentSlug())}`)
+}
+
+async function removeSelectedTile(): Promise<void> {
+  setEditorFeedback('')
+  const res = await dashboardApiFetch(`/api/tiles/${editTileId()}`, { method: 'DELETE' })
+  const data = await res.json() as { ok?: boolean; error?: string }
+  setEditorFeedback(data.ok ? 'Tile removed — reloading board.' : (data.error || 'Could not remove tile.'), !data.ok)
+  if (data.ok) navigate(`/?board=${encodeURIComponent(currentSlug())}`)
 }
 
 async function refreshNow(): Promise<void> {
@@ -74,7 +143,21 @@ onMount(() => {
   es.addEventListener('tile.updated', markUpdated)
   es.addEventListener('leaderboard.updated', markUpdated)
   es.onerror = () => connectionStatus.set('reconnecting')
-  return () => es.close()
+
+  const rotSec = rotationSeconds()
+  let rotTimer: ReturnType<typeof setInterval> | null = null
+  if (rotSec > 0 && allBoardSlugs().length > 1) {
+    rotTimer = setInterval(() => {
+      if (!rotationPaused() && !editorOpen() && !pairModalOpen()) {
+        cycleBoard()
+      }
+    }, Math.max(10, rotSec) * 1000)
+  }
+
+  return () => {
+    es.close()
+    if (rotTimer) clearInterval(rotTimer)
+  }
 })
 
 useEventListener('keydown', (e: KeyboardEvent) => {
@@ -89,6 +172,9 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   }
   else if (e.key === 's' || e.key === 'S') {
     cycleBackdrop()
+  }
+  else if (e.key === 'b' || e.key === 'B') {
+    cycleBoard()
   }
   else if (e.key === 'l' || e.key === 'L') {
     editorOpen.set(!editorOpen())
@@ -116,13 +202,20 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   </div>
 
   <main class="flex relative z-10 flex-1 flex-col">
-    <header class="flex items-center justify-between pb-1 pt-4 px-5">
-      <div class="flex gap-2.5 items-center px-3.5 py-1.5 rounded-full apple-glass-pill">
+    <header class="flex flex-wrap gap-2 items-center justify-between pb-1 pt-4 px-5">
+      <div class="flex flex-wrap gap-2 items-center px-3.5 py-1.5 rounded-full apple-glass-pill">
         <div class="flex items-center justify-center h-6 w-6 font-semibold text-black text-xs bg-white rounded-full shadow-sm">S</div>
         <span class="font-semibold text-sm text-white tracking-tight">Stacks Dashboard</span>
-        <span class="font-medium text-white/65 text-xs">· {{ board?.name }}</span>
+        <div class="flex gap-1 items-center pl-1 border-l border-white/15">
+          @foreach(boards as b)
+            <a href="/?board={{ b.slug }}" class="px-2.5 py-0.5 text-xs rounded-full transition {{ b.slug === activeSlug ? 'bg-white text-black font-semibold' : 'text-white/75 hover:text-white hover:bg-white/10 font-medium' }}">{{ b.name }}</a>
+          @endforeach
+        </div>
+        <button :if="rotationSeconds() > 0 && allBoardSlugs().length > 1" type="button" @click="rotationPaused.set(!rotationPaused())" class="px-2 py-0.5 font-mono text-[10px] text-white/80 bg-white/10 hover:bg-white/20 rounded-full transition">
+          <span :text="rotationPaused() ? 'Rotate Paused' : `Auto ${rotationSeconds()}s`"></span>
+        </button>
       </div>
-      <div class="flex gap-1.5 items-center px-2 py-1.5 rounded-full apple-glass-pill">
+      <div class="flex flex-wrap gap-1.5 items-center px-2 py-1.5 rounded-full apple-glass-pill">
         <div class="flex gap-1.5 items-center px-2.5 py-1 bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">
           <StatusDot status="operational" pulse="true" size="6" />
           <span class="font-medium text-[#30D158] text-[11px]" :text="lastUpdated()"></span>
@@ -172,26 +265,48 @@ useEventListener('keydown', (e: KeyboardEvent) => {
               <DeployFeedTile :data="tile.data" />
             @elseif(tile.type === 'system-telemetry')
               <SystemTelemetryTile :data="tile.data" />
+            @elseif(tile.type === 'world-clocks')
+              <WorldClocksTile :data="tile.data" />
             @endif
           </DashboardTile>
         @endforeach
       </Grid>
     </div>
 
-    <div :if="editorOpen()" class="flex fixed inset-y-0 right-0 z-30 flex-col gap-4 p-6 w-96 bg-[#10141F]/95 border-l border-white/15 shadow-2xl backdrop-blur-xl">
+    <div :if="editorOpen()" class="flex fixed inset-y-0 overflow-y-auto right-0 z-30 flex-col gap-4 p-6 w-96 bg-[#10141F]/95 border-l border-white/15 shadow-2xl backdrop-blur-xl">
       <div class="flex items-center justify-between">
         <h2 class="font-semibold text-sm text-white">Bento Grid Layout Editor</h2>
         <button type="button" @click="editorOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
       </div>
-      <p class="text-slate-400 text-xs">Move any tile using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
-      <select x-model.number="editTileId" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
-        @foreach(tiles as t)
-          <option value="{{ t.id }}">{{ t.title }} ({{ t.position }})</option>
-        @endforeach
-      </select>
-      <input x-model.trim="editTilePos" placeholder="a1:b2" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-      <p :if="editorNotice()" class="text-indigo-300 text-xs" :text="editorNotice()"></p>
-      <button type="button" @click="saveTilePosition()" class="px-4 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Apply Coordinate</button>
+      <p class="text-slate-400 text-xs">Move, add, or remove tiles using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
+
+      <div class="flex flex-col gap-2.5 p-3.5 bg-white/5 border border-white/10 rounded-2xl">
+        <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Move or Remove Tile</span>
+        <select x-model.number="editTileId" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
+          @foreach(tiles as t)
+            <option value="{{ t.id }}">{{ t.title }} ({{ t.position }})</option>
+          @endforeach
+        </select>
+        <input x-model.trim="editTilePos" placeholder="a1:b2" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+        <div class="flex gap-2">
+          <button type="button" @click="saveTilePosition()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Apply Coordinate</button>
+          <button type="button" @click="removeSelectedTile()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Remove</button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2.5 p-3.5 bg-white/5 border border-white/10 rounded-2xl">
+        <span class="font-semibold text-[11px] text-white/60 tracking-wider uppercase">Add Tile to Board</span>
+        <select x-model="newTileType" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
+          @foreach(definitions as def)
+            <option value="{{ def.type }}">{{ def.name }} ({{ def.defaultSpan.cols }}×{{ def.defaultSpan.rows }})</option>
+          @endforeach
+        </select>
+        <input x-model.trim="newTileTitle" placeholder="Tile title (e.g. Deploy Status)" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+        <input x-model.trim="newTilePos" placeholder="Coordinate (e.g. e4:e4)" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+        <button type="button" @click="addTile()" class="px-4 py-2 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl">Add Tile</button>
+      </div>
+
+      <p :if="editorNotice()" :class="editorError() ? 'text-xs text-[#FF453A]' : 'text-xs text-[#30D158]'" :text="editorNotice()"></p>
     </div>
 
     <div :if="pairModalOpen()" class="flex fixed inset-0 z-30 items-center justify-center p-4 bg-black/70 backdrop-blur-sm">

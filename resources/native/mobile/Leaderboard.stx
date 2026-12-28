@@ -6,6 +6,8 @@ interface MobileRankMember {
   githubHandle: string
   role: string
   active: boolean
+  streakDays?: number
+  topModel?: string
   tokens24h: string
   cost24h: string
   tokens7d: string
@@ -13,6 +15,21 @@ interface MobileRankMember {
   tokens30d: string
   cost30d: string
   model: string
+}
+
+interface MobileModelRow {
+  model: string
+  providerName: string
+  tokens: string
+  cost: string
+  share: number
+}
+
+interface MobileTrendDay {
+  date: string
+  label: string
+  tokens: string
+  pct: number
 }
 
 interface MobileProviderRow {
@@ -35,6 +52,8 @@ const totalCost = state('$0.00')
 const deltaText = state('Unlinked')
 const notice = state('')
 const providers = state<MobileProviderRow[]>([])
+const modelBreakdown = state<MobileModelRow[]>([])
+const dailyTrend = state<MobileTrendDay[]>([])
 const members = state<MobileRankMember[]>([])
 
 function openRoute(path: string): void {
@@ -51,6 +70,8 @@ function applyPayload(data: Record<string, any>): void {
   totalCost.set(String(data.totalCost ?? '$0.00'))
   deltaText.set(String(data.delta ?? 'Live'))
   providers.set(Array.isArray(data.providers) ? data.providers : [])
+  modelBreakdown.set(Array.isArray(data.modelBreakdown) ? data.modelBreakdown : [])
+  dailyTrend.set(Array.isArray(data.dailyTrend) ? data.dailyTrend.slice(-7) : [])
   members.set(Array.isArray(data.members) ? data.members : [])
 }
 
@@ -184,6 +205,32 @@ onMount(() => {
         </View>
       </View>
 
+      {{-- Top Models Breakdown --}}
+      <View :if="modelBreakdown().length > 0" class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Top Models</Text>
+        <View :for="item in modelBreakdown()" class="flex-row items-center justify-between px-3.5 py-2 bg-black/5 dark:bg-white/10 rounded-2xl">
+          <View class="flex-col">
+            <Text class="font-mono font-semibold text-[13px] text-slate-900 dark:text-white" :text="item.model" />
+            <Text class="text-[11px] text-slate-500 dark:text-white/60" :text="`${item.providerName} · ${item.share}%`" />
+          </View>
+          <View class="flex-col items-end">
+            <Text class="font-mono font-semibold tabular-nums text-[13px] text-slate-900 dark:text-white" :text="item.tokens" />
+            <Text class="font-mono tabular-nums text-[11px] text-slate-600 dark:text-white/65" :text="item.cost" />
+          </View>
+        </View>
+      </View>
+
+      {{-- Daily Trend Strip --}}
+      <View :if="dailyTrend().length > 0" class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Daily Activity</Text>
+        <View class="flex-row gap-1.5 items-end justify-between">
+          <View :for="day in dailyTrend()" class="flex-1 flex-col gap-1 items-center">
+            <Text class="font-mono text-[10px] text-slate-600 dark:text-white/65" :text="day.tokens" />
+            <Text class="font-mono text-[10px] text-slate-500 dark:text-white/50" :text="day.label" />
+          </View>
+        </View>
+      </View>
+
       {{-- Empty State --}}
       <View :if="!hasAccounts()" class="flex-col gap-3 p-5 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-bold text-[17px] text-slate-900 dark:text-white">Connect team AI accounts</Text>
@@ -201,8 +248,8 @@ onMount(() => {
             <View class="flex-row gap-2.5 items-center">
               <Text class="font-bold font-mono text-[#FF9F0A] text-[16px]" :text="`#${m.rank}`" />
               <View class="flex-col">
-                <Text class="font-semibold text-[16px] text-slate-900 dark:text-white" :text="`${m.name}${m.active ? ' ●' : ''}`" />
-                <Text class="text-[12px] text-slate-500 dark:text-white/60" :text="`${m.role} · ${m.model}`" />
+                <Text class="font-semibold text-[16px] text-slate-900 dark:text-white" :text="`${m.name}${m.active ? ' ●' : ''}${(m.streakDays ?? 0) > 0 ? ` · ${m.streakDays}d` : ''}`" />
+                <Text class="text-[12px] text-slate-500 dark:text-white/60" :text="`${m.role} · ${m.topModel || m.model}`" />
               </View>
             </View>
             <Text class="font-mono font-semibold tabular-nums text-[15px] text-slate-900 dark:text-white" :text="`${m.tokens24h}`" />
