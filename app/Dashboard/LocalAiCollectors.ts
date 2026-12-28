@@ -11,7 +11,7 @@ export interface LocalCollectorOptions {
 }
 
 export interface LocalCollectorDiagnostic {
-  provider: 'claude' | 'codex' | 'gemini'
+  provider: 'claude' | 'codex' | 'gemini' | 'cursor'
   name: string
   pathsChecked: string[]
   existingPaths: string[]
@@ -410,16 +410,88 @@ export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}
   return finalizeBuckets('gemini', buckets)
 }
 
+/**
+ * Privacy-first Cursor IDE local usage collector.
+ * Reads ONLY numeric token counters, timestamps, and model names from `~/.cursor`
+ * usage/telemetry JSON/JSONL files. NEVER reads or retains prompt/message contents.
+ */
+export function collectLocalCursorUsage(options: LocalCollectorOptions = {}): AiUsageBucket[] {
+  const home = options.homeDir ?? homedir()
+  const lookbackHours = Math.max(1, options.lookbackHours ?? 24 * 30)
+  const cutoffMs = Date.now() - lookbackHours * 3_600_000
+  const candidateDirs = options.overrideDir
+    ? [options.overrideDir]
+    : [join(home, '.cursor')]
+  const buckets = new Map<string, BucketAccumulator>()
+
+  const inspectRecord = (obj: any, fallbackMs: number, sessionKey: string): void => {
+    if (!obj || typeof obj !== 'object') return
+    const usage = obj.tokenUsage ?? obj.usage ?? (typeof obj.input_tokens === 'number' || typeof obj.inputTokens === 'number' ? obj : null)
+    if (!usage || typeof usage !== 'object') return
+    const tsMs = parseTimestampMs(obj.timestamp ?? obj.created_at ?? obj.createdAt, fallbackMs)
+    if (tsMs < cutoffMs) return
+    const model = String(obj.model ?? obj.modelName ?? usage.model ?? 'cursor')
+    const inputTokens = Number(usage.inputTokens ?? usage.input_tokens ?? usage.prompt_tokens ?? 0)
+    const outputTokens = Number(usage.outputTokens ?? usage.output_tokens ?? usage.completion_tokens ?? 0)
+    const cachedTokens = Number(usage.cachedTokens ?? usage.cached_tokens ?? usage.cache_read_tokens ?? 0)
+    const totalTokens = Number(usage.totalTokens ?? usage.total_tokens ?? 0)
+    addSample(buckets, tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey, totalTokens)
+  }
+
+  for (const dir of candidateDirs) {
+    const files = walkRecentFiles(dir, ['.jsonl', '.json'], cutoffMs, options.maxFiles ?? 150)
+    for (const file of files) {
+      if (!options.overrideDir) {
+        const lower = file.toLowerCase()
+        if (!lower.includes('usage') && !lower.includes('telemetry') && !lower.includes('session')) continue
+      }
+      let text = ''
+      let fallbackMs = Date.now()
+      try {
+        fallbackMs = statSync(file).mtimeMs
+        text = readFileSync(file, 'utf8')
+      }
+      catch { continue }
+      if (!text.includes('token') && !text.includes('Token') && !text.includes('usage')) continue
+      if (file.endsWith('.jsonl')) {
+        for (const line of text.split('\n')) {
+          if (!line || (!line.includes('token') && !line.includes('Token') && !line.includes('usage'))) continue
+          try { inspectRecord(JSON.parse(line), fallbackMs, file) }
+          catch {}
+        }
+      }
+      else {
+        try {
+          const parsed = JSON.parse(text)
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) inspectRecord(item, fallbackMs, file)
+          }
+          else if (parsed && typeof parsed === 'object') {
+            inspectRecord(parsed, fallbackMs, file)
+            if (Array.isArray(parsed.events)) {
+              for (const ev of parsed.events) inspectRecord(ev, fallbackMs, file)
+            }
+          }
+        }
+        catch {}
+      }
+    }
+  }
+
+  return finalizeBuckets('cursor', buckets)
+}
+
 export function collectLocalAiUsage(provider: string, options: LocalCollectorOptions = {}): AiUsageBucket[] {
   const canonical = normalizeAiProvider(provider)
   if (canonical === 'claude') return collectLocalClaudeUsage(options)
   if (canonical === 'codex') return collectLocalCodexUsage(options)
   if (canonical === 'gemini') return collectLocalAntigravityUsage(options)
+  if (canonical === 'cursor') return collectLocalCursorUsage(options)
   return []
 }
 
 /**
- * Privacy-first diagnostic probe across all three local AI CLI providers.
+ * Privacy-first diagnostic probe across all local AI CLI providers.
  * Inspects directory presence and aggregate numeric token totals only — never reads prompts.
  */
 export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): LocalCollectorDiagnostic[] {
@@ -428,7 +500,7 @@ export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): 
   const cutoff24hIso = new Date(Date.now() - 24 * 3_600_000).toISOString()
 
   const specs: Array<{
-    provider: 'claude' | 'codex' | 'gemini'
+    provider: 'claude' | 'codex' | 'gemini' | 'cursor'
     name: string
     paths: string[]
     exts: string[]
@@ -454,6 +526,13 @@ export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): 
       paths: [join(home, '.gemini', 'antigravity'), join(home, '.gemini', 'tmp')],
       exts: ['.jsonl', '.json'],
       collect: () => collectLocalAntigravityUsage({ ...options, homeDir: home, lookbackHours: 168 }),
+    },
+    {
+      provider: 'cursor',
+      name: 'Cursor IDE',
+      paths: [join(home, '.cursor')],
+      exts: ['.jsonl', '.json'],
+      collect: () => collectLocalCursorUsage({ ...options, homeDir: home, lookbackHours: 168 }),
     },
   ]
 

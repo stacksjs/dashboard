@@ -55,7 +55,7 @@ const USAGE_TEXT = [
   'Stacks Dashboard — Local AI Usage Sync (aggregate token counts only, never prompt text)',
   '',
   'Usage:',
-  '  bun run ai:sync -- --server http://127.0.0.1:3280 --account <id> --provider <claude|codex|gemini> --token <sd_ai_...> [--save] [--hours 168] [--dry-run]',
+  '  bun run ai:sync -- --server http://127.0.0.1:3280 --account <id> --provider <claude|codex|gemini|openrouter|cursor> --token <sd_ai_...> [--save] [--hours 168] [--dry-run]',
   '  bun run ai:sync -- --all [--watch [seconds]] [--hours 168] [--dry-run]',
   '  bun run ai:sync -- --doctor',
   '  bun run ai:sync -- --status',

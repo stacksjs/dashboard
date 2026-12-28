@@ -402,7 +402,7 @@ export async function handleDashboardApiRequest(
       const provider = normalizeAiProvider(rawProvider)
       if (!provider) {
         throw new InputValidationError(
-          `Unsupported AI provider "${rawProvider}". Supported: claude, codex, gemini.`,
+          `Unsupported AI provider "${rawProvider}". Supported: ${listAiProviders().map(p => p.id).join(', ')}.`,
         )
       }
       const connectionMode: AiConnectionMode = body.connectionMode !== undefined
