@@ -239,7 +239,7 @@ onMount(() => {
 <View class="flex-1 flex-col gap-4 p-5 bg-[#0B0D14]" testID="macos-dashboard">
   <View class="flex-row items-center justify-between px-4 py-2.5 bg-white/10 border border-white/20 rounded-full" material="hud">
     <View class="flex-row gap-3 items-center">
-      <View class="h-2.5 w-2.5 bg-[#30D158] rounded-full animate-pulse" />
+      <View class="h-2.5 w-2.5 bg-[#30D158] rounded-full" />
       <Text class="font-semibold text-[14px] text-white" :text="boardTitle()" />
       <Text class="font-mono text-[12px] text-white/60" :text="statusText()" />
     </View>
@@ -254,109 +254,125 @@ onMount(() => {
     </View>
   </View>
 
-  <View class="grid flex-1 gap-4 grid-cols-5 grid-rows-4">
-    <View class="col-end-3 col-start-1 flex-col justify-between row-end-2 row-start-1 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[11px] text-white/60 uppercase">Los Angeles</Text>
-      <View class="flex-row items-end justify-between">
-        <Text class="font-mono font-semibold tabular-nums text-[36px] text-white" :text="clockText()" />
-        <View class="flex-col items-end">
-          <Text class="font-mono font-semibold tabular-nums text-[#FFD60A] text-[28px]" :text="tempText()" />
-          <Text class="text-[12px] text-white/65" :text="conditionText()" />
+  {{-- 5x4 Bento Grid expressed with native flex tracks so AppKit renders exact tile spans --}}
+  <View class="flex-1 flex-col gap-4">
+    {{-- Row 1: Weather (2) + Chris Work (2) + Glenn Work (1) --}}
+    <View class="flex-1 flex-row gap-4">
+      <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[11px] text-white/60 uppercase">Los Angeles</Text>
+        <View class="flex-row items-end justify-between">
+          <Text class="font-mono font-semibold tabular-nums text-[36px] text-white" :text="clockText()" />
+          <View class="flex-col items-end">
+            <Text class="font-mono font-semibold tabular-nums text-[#FFD60A] text-[28px]" :text="tempText()" />
+            <Text class="text-[12px] text-white/65" :text="conditionText()" />
+          </View>
+        </View>
+      </View>
+
+      <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-white uppercase">Chris · Work</Text>
+          <Text class="font-mono text-[#30D158] text-[11px]" :text="chrisStatus()" />
+        </View>
+        <View class="flex-col gap-1.5">
+          <Text class="text-[12px] text-white" :text="chrisItem1()" />
+          <Text class="text-[12px] text-white/80" :text="chrisItem2()" />
+        </View>
+      </View>
+
+      <View class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
+        <Text class="font-semibold text-[#64D2FF] text-[11px] uppercase">Glenn · Work</Text>
+        <Text class="font-semibold text-[15px] text-white" :text="glennHeadline()" />
+        <Text class="text-[12px] text-white/75" :text="glennItem1()" />
+      </View>
+    </View>
+
+    {{-- Rows 2-3: Left 4 cols (AI + Analytics over BugHQ + LogHQ) + Right 1 col (StatusHQ 2-row span) --}}
+    <View class="flex-row gap-4" style="flex: 2;">
+      <View class="flex-col gap-4" style="flex: 4;">
+        <View class="flex-1 flex-row gap-4">
+          <Pressable
+            class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl"
+            material="glass"
+            testID="desktop-ai-leaderboard-tile"
+            @click="aiHasAccounts() ? leaderboardModalOpen.set(true) : openSettings()"
+          >
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[11px] text-white/60 uppercase">AI Leaderboard</Text>
+              <Text :class="aiHasAccounts() ? 'text-[11px] font-mono text-[#30D158]' : 'text-[11px] font-mono text-[#64D2FF]'" :text="aiHasAccounts() ? 'Live · Ranks →' : 'Connect in Settings →'" />
+            </View>
+            <View class="flex-row items-baseline justify-between">
+              <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="aiTotalText()" />
+              <Text class="font-mono text-[#30D158] text-[12px]" :text="aiCostText()" />
+            </View>
+            <View class="flex-col gap-0.5">
+              <Text class="font-mono text-[11px] text-white/65" :text="aiMixLine()" />
+              <Text class="font-mono text-[12px] text-white/85" :text="aiStandingsLine()" />
+            </View>
+          </Pressable>
+
+          <View class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
+            <Text class="font-semibold text-[#64D2FF] text-[11px] uppercase">AnalyticsHQ</Text>
+            <View class="flex-row items-baseline justify-between">
+              <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="analyticsText()" />
+              <Text class="font-mono text-[#30D158] text-[12px]" :text="analyticsSub()" />
+            </View>
+            <Text class="font-mono text-[12px] text-white/70">github.com 84.2k · stacksjs.com 62.9k · x.com 31.4k</Text>
+          </View>
+        </View>
+
+        <View class="flex-1 flex-row gap-4">
+          <View class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
+            <Text class="font-semibold text-[#FF9F0A] text-[11px] uppercase">BugHQ</Text>
+            <Text class="font-mono font-semibold tabular-nums text-[18px] text-white" :text="ticketsText()" />
+            <Text class="text-[12px] text-white/70">#3145 tvOS Focus Guide · #3144 SQLite WAL tuning</Text>
+          </View>
+
+          <View class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
+            <Text class="font-semibold text-[11px] text-white/70 uppercase">LogHQ</Text>
+            <View class="flex-row items-baseline justify-between">
+              <Text class="font-mono font-semibold tabular-nums text-[28px] text-white" :text="logRateText()" />
+              <Text class="font-mono text-[#30D158] text-[12px]" :text="logSub()" />
+            </View>
+            <Text class="font-mono text-[11px] text-white/75">INFO edge-router POST /api/tv/pair/confirm 200 14ms</Text>
+          </View>
+        </View>
+      </View>
+
+      <View class="flex-1 flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[11px] uppercase">StatusHQ</Text>
+        <View class="flex-col gap-1">
+          <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="uptimeText()" />
+          <Text class="text-[#30D158] text-[12px]" :text="uptimeSub()" />
+        </View>
+        <View class="flex-col gap-1">
+          <Text class="text-[12px] text-white/85">● stacksjs.com · 26ms</Text>
+          <Text class="text-[12px] text-white/85">● bughq.org · 32ms</Text>
+          <Text class="text-[12px] text-white/85">● statushq.org · 31ms</Text>
+          <Text class="text-[12px] text-white/85">● analyticshq.org · 38ms</Text>
         </View>
       </View>
     </View>
 
-    <View class="col-end-5 col-start-3 flex-col justify-between row-end-2 row-start-1 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[11px] text-white uppercase">Chris · Work</Text>
-        <Text class="font-mono text-[#30D158] text-[11px]" :text="chrisStatus()" />
+    {{-- Row 4: Stacks Ecosystem (2) + LA Studio Audio (3) --}}
+    <View class="flex-1 flex-row gap-4">
+      <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Stacks Ecosystem</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="downloadsText()" />
+          <Text class="font-mono text-[12px] text-white/75" :text="downloadsSub()" />
+        </View>
+        <Text class="font-mono text-[11px] text-white/70">ts-webp 5.43M · ts-cloud 494k · @ts-cloud/core 484k</Text>
       </View>
-      <View class="flex-col gap-1.5">
-        <Text class="text-[12px] text-white" :text="chrisItem1()" />
-        <Text class="text-[12px] text-white/80" :text="chrisItem2()" />
-      </View>
-    </View>
 
-    <View class="col-end-6 col-start-5 flex-col justify-between row-end-2 row-start-1 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[#64D2FF] text-[11px] uppercase">Glenn · Work</Text>
-      <Text class="font-semibold text-[15px] text-white" :text="glennHeadline()" />
-      <Text class="text-[12px] text-white/75" :text="glennItem1()" />
-    </View>
-
-    <Pressable
-      class="col-end-3 col-start-1 flex-col justify-between row-end-3 row-start-2 p-4 bg-white/10 border border-white/20 rounded-2xl"
-      material="glass"
-      testID="desktop-ai-leaderboard-tile"
-      @click="aiHasAccounts() ? leaderboardModalOpen.set(true) : openSettings()"
-    >
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[11px] text-white/60 uppercase">AI Leaderboard</Text>
-        <Text :class="aiHasAccounts() ? 'text-[11px] font-mono text-[#30D158]' : 'text-[11px] font-mono text-[#64D2FF]'" :text="aiHasAccounts() ? 'Live · Ranks →' : 'Connect in Settings →'" />
+      <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 3;" material="glass">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-white/60 uppercase">LA Studio Audio</Text>
+          <Text class="font-semibold text-[#FF375F] text-[11px]" :text="nowSource()" />
+        </View>
+        <Text class="font-semibold text-[18px] text-white" :text="nowTrack()" />
+        <Text class="text-[12px] text-white/70" :text="nowArtist()" />
       </View>
-      <View class="flex-row items-baseline justify-between">
-        <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="aiTotalText()" />
-        <Text class="font-mono text-[#30D158] text-[12px]" :text="aiCostText()" />
-      </View>
-      <View class="flex-col gap-0.5">
-        <Text class="font-mono text-[11px] text-white/65" :text="aiMixLine()" />
-        <Text class="font-mono text-[12px] text-white/85" :text="aiStandingsLine()" />
-      </View>
-    </Pressable>
-
-    <View class="col-end-5 col-start-3 flex-col justify-between row-end-3 row-start-2 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[#64D2FF] text-[11px] uppercase">AnalyticsHQ</Text>
-      <View class="flex-row items-baseline justify-between">
-        <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="analyticsText()" />
-        <Text class="font-mono text-[#30D158] text-[12px]" :text="analyticsSub()" />
-      </View>
-      <Text class="font-mono text-[12px] text-white/70">github.com 84.2k · stacksjs.com 62.9k · x.com 31.4k</Text>
-    </View>
-
-    <View class="col-end-6 col-start-5 flex-col justify-between row-end-4 row-start-2 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[#30D158] text-[11px] uppercase">StatusHQ</Text>
-      <View class="flex-col gap-1">
-        <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="uptimeText()" />
-        <Text class="text-[#30D158] text-[12px]" :text="uptimeSub()" />
-      </View>
-      <View class="flex-col gap-1">
-        <Text class="text-[12px] text-white/85">● stacksjs.com · 26ms</Text>
-        <Text class="text-[12px] text-white/85">● bughq.org · 32ms</Text>
-        <Text class="text-[12px] text-white/85">● statushq.org · 31ms</Text>
-        <Text class="text-[12px] text-white/85">● analyticshq.org · 38ms</Text>
-      </View>
-    </View>
-
-    <View class="col-end-3 col-start-1 flex-col justify-between row-end-4 row-start-3 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[#FF9F0A] text-[11px] uppercase">BugHQ</Text>
-      <Text class="font-mono font-semibold tabular-nums text-[18px] text-white" :text="ticketsText()" />
-      <Text class="text-[12px] text-white/70">#3145 tvOS Focus Guide · #3144 SQLite WAL tuning</Text>
-    </View>
-
-    <View class="col-end-5 col-start-3 flex-col justify-between row-end-4 row-start-3 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[11px] text-white/70 uppercase">LogHQ</Text>
-      <View class="flex-row items-baseline justify-between">
-        <Text class="font-mono font-semibold tabular-nums text-[28px] text-white" :text="logRateText()" />
-        <Text class="font-mono text-[#30D158] text-[12px]" :text="logSub()" />
-      </View>
-      <Text class="font-mono text-[11px] text-white/75">INFO edge-router POST /api/tv/pair/confirm 200 14ms</Text>
-    </View>
-
-    <View class="col-end-3 col-start-1 flex-col justify-between row-end-5 row-start-4 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Stacks Ecosystem</Text>
-      <View class="flex-row items-baseline justify-between">
-        <Text class="font-mono font-semibold tabular-nums text-[30px] text-white" :text="downloadsText()" />
-        <Text class="font-mono text-[12px] text-white/75" :text="downloadsSub()" />
-      </View>
-      <Text class="font-mono text-[11px] text-white/70">ts-webp 5.43M · ts-cloud 494k · @ts-cloud/core 484k</Text>
-    </View>
-
-    <View class="col-end-6 col-start-3 flex-col justify-between row-end-5 row-start-4 p-4 bg-white/10 border border-white/20 rounded-2xl" material="glass">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[11px] text-white/60 uppercase">LA Studio Audio</Text>
-        <Text class="font-semibold text-[#FF375F] text-[11px]" :text="nowSource()" />
-      </View>
-      <Text class="font-semibold text-[18px] text-white" :text="nowTrack()" />
-      <Text class="text-[12px] text-white/70" :text="nowArtist()" />
     </View>
   </View>
 

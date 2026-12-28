@@ -187,7 +187,7 @@ onMount(() => {
       {{-- Empty State --}}
       <View :if="!hasAccounts()" class="flex-col gap-3 p-5 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-bold text-[17px] text-slate-900 dark:text-white">Connect team AI accounts</Text>
-        <Text class="text-[13px] text-slate-600 dark:text-white/70">Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini in Settings so everyone's usage streams live.</Text>
+        <Text class="text-[13px] text-slate-600 dark:text-white/70">Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini in Settings so team usage streams live.</Text>
         <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="openRoute('/settings')">
           <Text class="font-semibold text-[15px] text-white">Open AI Account Settings</Text>
         </Pressable>
