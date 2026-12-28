@@ -28,7 +28,7 @@ describe('Team AI Account Connections & Live Leaderboard', () => {
     expect(lb.totalCost).toBe('$0.00')
     expect(lb.delta).toBe('Unlinked')
     expect(lb.members.map((m: any) => m.name)).toEqual(['Chris', 'Glenn'])
-    expect(lb.providers.map((p: any) => p.provider)).toEqual(['claude', 'codex', 'gemini'])
+    expect(lb.providers.map((p: any) => p.provider)).toEqual(['claude', 'codex', 'gemini', 'openrouter', 'cursor'])
   })
 
   test('encrypts API secrets at rest, never leaks raw credentials, and enforces strict validation & SSRF protection', async () => {

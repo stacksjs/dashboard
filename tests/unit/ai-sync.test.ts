@@ -230,8 +230,8 @@ describe('Local AI Sync Config, Multi-Provider Sync & macOS LaunchAgent', () => 
 
     // 4. diagnoseLocalAiCollectors & --doctor CLI output
     const diags = diagnoseLocalAiCollectors({ homeDir: fakeHome })
-    expect(diags.map(d => d.provider)).toEqual(['claude', 'codex', 'gemini'])
-    expect(diags.every(d => d.tokens7d > 0)).toBe(true)
+    expect(diags.map(d => d.provider)).toEqual(['claude', 'codex', 'gemini', 'cursor'])
+    expect(diags.slice(0, 3).every(d => d.tokens7d > 0)).toBe(true)
 
     const doctorLines: string[] = []
     const docRes = await runSyncCli(['--doctor'], {

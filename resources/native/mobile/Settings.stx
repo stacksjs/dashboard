@@ -35,7 +35,7 @@ const selectedMemberId = state(1)
 const newMemberName = state('')
 const newMemberGithub = state('')
 
-const aiProvider = state<'claude' | 'codex' | 'gemini'>('claude')
+const aiProvider = state<'claude' | 'codex' | 'gemini' | 'openrouter' | 'cursor'>('claude')
 const aiMode = state<'cloud_api' | 'local_cli'>('cloud_api')
 const aiLabel = state('')
 const aiSecret = state('')
@@ -279,6 +279,14 @@ onMount(() => {
           </Pressable>
           <Pressable :class="aiProvider() === 'gemini' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#30D158]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('gemini')">
             <Text :class="aiProvider() === 'gemini' ? 'text-[13px] font-semibold text-black' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">Gemini</Text>
+          </Pressable>
+        </View>
+        <View class="flex-row gap-2">
+          <Pressable :class="aiProvider() === 'openrouter' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#BF5AF2]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('openrouter')">
+            <Text :class="aiProvider() === 'openrouter' ? 'text-[13px] font-semibold text-white' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">OpenRouter</Text>
+          </Pressable>
+          <Pressable :class="aiProvider() === 'cursor' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#64D2FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'" @click="aiProvider.set('cursor')">
+            <Text :class="aiProvider() === 'cursor' ? 'text-[13px] font-semibold text-black' : 'text-[13px] font-medium text-slate-800 dark:text-white/80'">Cursor</Text>
           </Pressable>
         </View>
 
