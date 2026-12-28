@@ -1,0 +1,189 @@
+{
+  "version": "1.0.0",
+  "lockfileVersion": 2,
+  "packages": {
+    "bun.sh@1.4.4": {
+      "name": "bun.sh",
+      "version": "1.4.4",
+      "source": "pantry",
+      "resolved": "registry:bun.sh@1.4.4",
+      "artifacts": {
+        "darwin-arm64": "sha256:77539d41f8c0a164619674b7c09040d2d80b415b512d938d349c4da1ba09a1b1"
+      }
+    },
+    "curl.se/ca-certs@2026.3.19": {
+      "name": "curl.se/ca-certs",
+      "version": "2026.3.19",
+      "source": "pantry",
+      "resolved": "registry:curl.se/ca-certs@2026.3.19",
+      "artifacts": {
+        "darwin-arm64": "sha256:0e77a99e59a1c6a32d1cf29bea4dc3750478560391f5977437476fba59ab48c3"
+      }
+    },
+    "curl.se@8.24.0": {
+      "name": "curl.se",
+      "version": "8.24.0",
+      "source": "pantry",
+      "resolved": "registry:curl.se@8.24.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:0fa7594a92136c85f22287527b12947d9b7aa1eaaccbffe120b037c34a8ce73e"
+      }
+    },
+    "facebook.com/zstd@1.5.7.2": {
+      "name": "facebook.com/zstd",
+      "version": "1.5.7.2",
+      "source": "pantry",
+      "resolved": "registry:facebook.com/zstd@1.5.7.2",
+      "artifacts": {
+        "darwin-arm64": "sha256:7248bcba8e6f7efafa50e3e1c971519148fb6f85bb238c046b83419549ce343d"
+      }
+    },
+    "git-scm.org@2.98.0": {
+      "name": "git-scm.org",
+      "version": "2.98.0",
+      "source": "pantry",
+      "resolved": "registry:git-scm.org@2.98.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:318db74f3f3f9d1cdd11239d759266e9fbda947f725ea31eb0529a434c904773"
+      }
+    },
+    "github.com/google/brotli@1.2.0.1": {
+      "name": "github.com/google/brotli",
+      "version": "1.2.0.1",
+      "source": "pantry",
+      "resolved": "registry:github.com/google/brotli@1.2.0.1",
+      "artifacts": {
+        "darwin-arm64": "sha256:cef15214212c357206977b4a0680b7049b12b7575a11ca489028aa213550a74a"
+      }
+    },
+    "github.com/mail-os/mail@0.3.26": {
+      "name": "github.com/mail-os/mail",
+      "version": "0.3.26",
+      "source": "pantry",
+      "resolved": "registry:github.com/mail-os/mail@0.3.26",
+      "artifacts": {
+        "darwin-arm64": "sha256:d8438a9d71445c6796d4e746651569e55700d6aa67772809d18f3ee5610c5e32"
+      }
+    },
+    "gnome.org/libxml2@2.13.9": {
+      "name": "gnome.org/libxml2",
+      "version": "2.13.9",
+      "source": "pantry",
+      "resolved": "registry:gnome.org/libxml2@2.13.9",
+      "artifacts": {
+        "darwin-arm64": "sha256:ddc79aeced22ce5fb30cc93182d9f8fb10d34c23817dbfd341f3bf552d30b58b"
+      }
+    },
+    "gnu.org/gettext@0.21.1": {
+      "name": "gnu.org/gettext",
+      "version": "0.21.1",
+      "source": "pantry",
+      "resolved": "registry:gnu.org/gettext@0.21.1"
+    },
+    "gnu.org/libiconv@1.19.0.2": {
+      "name": "gnu.org/libiconv",
+      "version": "1.19.0.2",
+      "source": "pantry",
+      "resolved": "registry:gnu.org/libiconv@1.19.0.2"
+    },
+    "gnu.org/libidn2@2.3.8.2": {
+      "name": "gnu.org/libidn2",
+      "version": "2.3.8.2",
+      "source": "pantry",
+      "resolved": "registry:gnu.org/libidn2@2.3.8.2",
+      "artifacts": {
+        "darwin-arm64": "sha256:4f83c2b228484a5d60f3fc78453c7a0298ab17dff138379dab04066c3a4fadce"
+      }
+    },
+    "gnu.org/libunistring@1.4.2.2": {
+      "name": "gnu.org/libunistring",
+      "version": "1.4.2.2",
+      "source": "pantry",
+      "resolved": "registry:gnu.org/libunistring@1.4.2.2"
+    },
+    "gnu.org/readline@8.3.0.1": {
+      "name": "gnu.org/readline",
+      "version": "8.3.0.1",
+      "source": "pantry",
+      "resolved": "registry:gnu.org/readline@8.3.0.1"
+    },
+    "invisible-island.net/ncurses@6.6.0.1": {
+      "name": "invisible-island.net/ncurses",
+      "version": "6.6.0.1",
+      "source": "pantry",
+      "resolved": "registry:invisible-island.net/ncurses@6.6.0.1"
+    },
+    "libexpat.github.io@2.11.0": {
+      "name": "libexpat.github.io",
+      "version": "2.11.0",
+      "source": "pantry",
+      "resolved": "registry:libexpat.github.io@2.11.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:978226ceac9547d5c8f7acb545976fda5591f841f2c3112e4dad87db85157daf"
+      }
+    },
+    "lz4.org@1.12.0": {
+      "name": "lz4.org",
+      "version": "1.12.0",
+      "source": "pantry",
+      "resolved": "registry:lz4.org@1.12.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:5fce0b54736cf52e52ce0a343255ef9510c6656a125db3f8f45a84a63934f4a9"
+      }
+    },
+    "nghttp2.org@1.72.0": {
+      "name": "nghttp2.org",
+      "version": "1.72.0",
+      "source": "pantry",
+      "resolved": "registry:nghttp2.org@1.72.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:a77e5f2de04566fa95c5b5970b7e96e71bd299e8bea5b78cb109184c5bdf0c40"
+      }
+    },
+    "openssl.org@3.6.5": {
+      "name": "openssl.org",
+      "version": "3.6.5",
+      "source": "pantry",
+      "resolved": "registry:openssl.org@3.6.5",
+      "artifacts": {
+        "darwin-arm64": "sha256:8b9feb8f425888b1de33a08adcb8a4f77136197d17d8c92c18231b43e39ba57c"
+      }
+    },
+    "perl.org@5.44.0": {
+      "name": "perl.org",
+      "version": "5.44.0",
+      "source": "pantry",
+      "resolved": "registry:perl.org@5.44.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:906c83e2f8ef056f23d32ac83a6c3573d19b944158bd0db98f24878990ad447a"
+      }
+    },
+    "sqlite.org@3.55.0": {
+      "name": "sqlite.org",
+      "version": "3.55.0",
+      "source": "pantry",
+      "resolved": "registry:sqlite.org@3.55.0",
+      "artifacts": {
+        "darwin-arm64": "sha256:5dffb456b266b0348b648d3b049cbdda539e609f087928d38890a1cedfb32bc9"
+      }
+    },
+    "tukaani.org/xz@5.8.2.1": {
+      "name": "tukaani.org/xz",
+      "version": "5.8.2.1",
+      "source": "pantry",
+      "resolved": "registry:tukaani.org/xz@5.8.2.1",
+      "artifacts": {
+        "darwin-arm64": "sha256:092511cdc1ad8c0216eb0d288cb75bfbf0fa9af816bc6fdc830dca7dca1d5510"
+      }
+    },
+    "zlib.net@1.4": {
+      "name": "zlib.net",
+      "version": "1.4",
+      "source": "pantry",
+      "resolved": "registry:zlib.net@1.4",
+      "artifacts": {
+        "darwin-arm64": "sha256:78e4416c636603c91278e7c1ed3f557a5e93969007704921dfb3179fd7d3aa70"
+      }
+    }
+  }
+}
