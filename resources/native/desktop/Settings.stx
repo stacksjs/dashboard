@@ -20,6 +20,14 @@ interface DesktopTeamMember {
   accounts: DesktopAiAccount[]
 }
 
+interface DesktopIntegration {
+  id: number
+  provider: string
+  label: string
+  secretHint: string
+  lastError: string | null
+}
+
 const serverUrl = state('http://127.0.0.1:3280')
 const pairCode = state('')
 const notice = state('')
@@ -27,6 +35,7 @@ const noticeIsError = state(false)
 
 const members = state<DesktopTeamMember[]>([])
 const accounts = state<DesktopAiAccount[]>([])
+const integrations = state<DesktopIntegration[]>([])
 const selectedMemberId = state(1)
 
 const newMemberName = state('')
@@ -59,9 +68,10 @@ function goBackToWallboard(): void {
 
 async function loadTeamData(): Promise<void> {
   try {
-    const [mRes, aRes] = await Promise.all([
+    const [mRes, aRes, iRes] = await Promise.all([
       fetch('/api/team-members', { cache: 'no-store' }),
       fetch('/api/ai-accounts', { cache: 'no-store' }),
+      fetch('/api/integrations', { cache: 'no-store' }),
     ])
     if (mRes.ok) {
       const data = await mRes.json() as { members: DesktopTeamMember[] }
@@ -74,9 +84,28 @@ async function loadTeamData(): Promise<void> {
       const data = await aRes.json() as { accounts: DesktopAiAccount[] }
       accounts.set(data.accounts ?? [])
     }
+    if (iRes.ok) {
+      const data = await iRes.json() as { integrations: DesktopIntegration[] }
+      integrations.set(data.integrations ?? [])
+    }
   }
   catch {
     showNotice('Could not reach embedded Dashboard API', true)
+  }
+}
+
+async function testIntegration(id: number): Promise<void> {
+  const res = await fetch(`/api/integrations/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const data = await res.json() as { ok?: boolean; message?: string; error?: string }
+  await loadTeamData()
+  showNotice(data.message || data.error || 'Integration check complete.', !data.ok)
+}
+
+async function removeIntegration(id: number): Promise<void> {
+  const res = await fetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  if (res.ok) {
+    await loadTeamData()
+    showNotice('Integration removed.')
   }
 }
 
@@ -269,6 +298,22 @@ onMount(() => {
           <Button title="Sync" @click="syncAccount(acct.id)" />
           <Button title="CLI Cmd" @click="rotateToken(acct.id)" />
           <Button title="Remove" @click="disconnectAccount(acct.id)" />
+        </View>
+      </View>
+    </View>
+
+    {{-- Saved Encrypted Integrations --}}
+    <View class="flex-col gap-2.5 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
+      <Text class="font-semibold text-[12px] text-white/60 uppercase">Saved Encrypted Integrations</Text>
+      <Text :if="integrations().length === 0" class="text-[12px] text-white/55">No encrypted tile integrations saved yet (GitHub, Calendar ICS, Webhook).</Text>
+      <View :for="item in integrations()" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
+        <View class="flex-col gap-0.5">
+          <Text class="font-semibold text-[13px] text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
+          <Text class="font-mono text-[11px] text-white/60" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
+        </View>
+        <View class="flex-row gap-1.5">
+          <Button title="Test" @click="testIntegration(item.id)" />
+          <Button title="Remove" @click="removeIntegration(item.id)" />
         </View>
       </View>
     </View>

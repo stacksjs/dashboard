@@ -6,6 +6,8 @@ interface DesktopLeaderboardMember {
   githubHandle: string
   role: string
   active: boolean
+  streakDays?: number
+  topModel?: string
   tokens24h: string
   cost24h: string
   tokens7d: string
@@ -13,6 +15,19 @@ interface DesktopLeaderboardMember {
   tokens30d: string
   cost30d: string
   model: string
+}
+
+interface DesktopModelRow {
+  model: string
+  providerName: string
+  tokens: string
+  cost: string
+  share: number
+}
+
+interface DesktopTrendDay {
+  label: string
+  tokens: string
 }
 
 interface DesktopProviderMix {
@@ -51,6 +66,8 @@ const aiMixLine = state('Claude 0 · Gemini 0 · Codex 0')
 const aiStandingsLine = state('Connect AI accounts in Settings to rank team usage')
 const aiMembers = state<DesktopLeaderboardMember[]>([])
 const aiProviders = state<DesktopProviderMix[]>([])
+const aiTopModels = state<DesktopModelRow[]>([])
+const aiDailyTrend = state<DesktopTrendDay[]>([])
 
 const analyticsText = state('248.6k')
 const analyticsSub = state('418 live · +31.2%')
@@ -87,6 +104,8 @@ function applyAiLeaderboard(data: Record<string, any>): void {
 
   const members: DesktopLeaderboardMember[] = Array.isArray(data.members) ? data.members : []
   aiMembers.set(members)
+  aiTopModels.set(Array.isArray(data.modelBreakdown) ? data.modelBreakdown.slice(0, 4) : [])
+  aiDailyTrend.set(Array.isArray(data.dailyTrend) ? data.dailyTrend.slice(-7) : [])
   if (linked && members.length > 0) {
     aiStandingsLine.set(
       members
@@ -404,13 +423,27 @@ onMount(() => {
         <Text class="text-[12px] text-white/65">Open Settings to link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini for each team member.</Text>
       </View>
 
+      <View :if="aiTopModels().length > 0" class="flex-row flex-wrap gap-2">
+        <View :for="tm in aiTopModels()" class="flex-row gap-2 items-center px-3 py-1.5 bg-white/10 border border-white/15 rounded-xl">
+          <Text class="font-mono font-semibold text-[#64D2FF] text-[12px]" :text="tm.model" />
+          <Text class="font-mono text-[11px] text-white/75" :text="`${tm.tokens} (${tm.share}%)`" />
+        </View>
+      </View>
+
+      <View :if="aiDailyTrend().length > 0" class="flex-row gap-2 items-center justify-between px-3 py-2 bg-white/5 border border-white/10 rounded-xl">
+        <View :for="day in aiDailyTrend()" class="flex-1 flex-col items-center">
+          <Text class="font-mono text-[11px] text-white" :text="day.tokens" />
+          <Text class="font-mono text-[10px] text-white/55" :text="day.label" />
+        </View>
+      </View>
+
       <View class="flex-col gap-2">
         <View :for="m in aiMembers()" class="flex-row items-center justify-between px-4 py-3 bg-white/10 border border-white/15 rounded-2xl">
           <View class="flex-row gap-3 items-center">
             <Text class="font-bold font-mono text-[#FFD60A] text-[14px]" :text="`#${m.rank}`" />
             <View class="flex-col">
-              <Text class="font-semibold text-[14px] text-white" :text="`${m.name}${m.active ? ' ●' : ''}`" />
-              <Text class="text-[11px] text-white/60" :text="`${m.role} · ${m.model}`" />
+              <Text class="font-semibold text-[14px] text-white" :text="`${m.name}${m.active ? ' ●' : ''}${(m.streakDays ?? 0) > 0 ? ` · ${m.streakDays}d streak` : ''}`" />
+              <Text class="text-[11px] text-white/60" :text="`${m.role} · ${m.topModel || m.model}`" />
             </View>
           </View>
           <Text class="font-mono text-[12px] text-white" :text="`24h ${m.tokens24h} (${m.cost24h}) · 7d ${m.tokens7d} · 30d ${m.tokens30d}`" />
