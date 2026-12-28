@@ -10,7 +10,7 @@ const series = Array.isArray(data.series) ? data.series : [20, 24, 22, 29, 34, 3
 const color = trend === 'down' ? '#f43f5e' : '#10b981'
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-2">
+<View class="flex flex-1 flex-col gap-2 justify-between">
   <StatValue label="{{ label }}" value="{{ value }}" unit="{{ unit }}" delta="{{ delta }}" trend="{{ trend }}" />
   <Sparkline id="kpi-series" :values="series" color="{{ color }}" height="52" />
 </View>
