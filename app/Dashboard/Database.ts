@@ -65,6 +65,7 @@ export interface IntegrationRecord {
   label: string
   config: Record<string, unknown>
   hasSecret: boolean
+  secretHint: string
   enabled: boolean
   lastSyncedAt: string | null
   lastError: string | null
@@ -1159,29 +1160,87 @@ export function updateTilePosition(db: Database, tileId: number, position: strin
   return { tile }
 }
 
-export function saveIntegration(db: Database, provider: string, label: string, config: Record<string, unknown>, secret?: string): IntegrationRecord {
-  const ciphertext = secret ? encryptSecret(secret) : null
-  const now = new Date().toISOString()
-  const existing = db.query('SELECT id, secret_ciphertext FROM integrations WHERE provider = ?').get(provider) as { id: number; secret_ciphertext: string | null } | null
-  if (existing) {
-    db.query('UPDATE integrations SET label = ?, config_json = ?, secret_ciphertext = ?, updated_at = ? WHERE id = ?')
-      .run(label, JSON.stringify(config), ciphertext ?? existing.secret_ciphertext, now, existing.id)
+function mapIntegration(row: Record<string, any>): IntegrationRecord {
+  let secretHint = ''
+  if (row.secret_ciphertext) {
+    try {
+      secretHint = maskSecret(decryptSecret(String(row.secret_ciphertext)))
+    }
+    catch {
+      secretHint = '••••'
+    }
   }
-  else {
-    db.query('INSERT INTO integrations (provider, label, config_json, secret_ciphertext, enabled, updated_at) VALUES (?, ?, ?, ?, 1, ?)')
-      .run(provider, label, JSON.stringify(config), ciphertext, now)
-  }
-  const row = db.query('SELECT * FROM integrations WHERE provider = ?').get(provider) as Record<string, any>
   return {
     id: Number(row.id),
     provider: String(row.provider),
     label: String(row.label),
     config: JSON.parse(String(row.config_json || '{}')),
     hasSecret: Boolean(row.secret_ciphertext),
+    secretHint,
     enabled: Boolean(row.enabled),
     lastSyncedAt: row.last_synced_at ?? null,
     lastError: row.last_error ?? null,
   }
+}
+
+export function listIntegrations(db: Database): IntegrationRecord[] {
+  const rows = db.query('SELECT * FROM integrations ORDER BY updated_at DESC, id DESC').all() as Record<string, any>[]
+  return rows.map(mapIntegration)
+}
+
+export function getIntegrationById(db: Database, id: number): IntegrationRecord | null {
+  const row = db.query('SELECT * FROM integrations WHERE id = ?').get(id) as Record<string, any> | null
+  return row ? mapIntegration(row) : null
+}
+
+export function getIntegrationByProvider(db: Database, provider: string): IntegrationRecord | null {
+  const row = db.query('SELECT * FROM integrations WHERE provider = ?').get(provider.trim().toLowerCase()) as Record<string, any> | null
+  return row ? mapIntegration(row) : null
+}
+
+export function getIntegrationSecret(db: Database, provider: string): string | null {
+  const row = db.query('SELECT secret_ciphertext, enabled FROM integrations WHERE provider = ?').get(provider.trim().toLowerCase()) as { secret_ciphertext: string | null; enabled: number } | null
+  if (!row || !row.enabled || !row.secret_ciphertext) return null
+  try {
+    return decryptSecret(row.secret_ciphertext)
+  }
+  catch {
+    return null
+  }
+}
+
+export function recordIntegrationSyncStatus(db: Database, providerOrId: string | number, errorMessage: string | null): void {
+  const now = new Date().toISOString()
+  if (typeof providerOrId === 'number') {
+    db.query('UPDATE integrations SET last_synced_at = ?, last_error = ?, updated_at = ? WHERE id = ?')
+      .run(now, errorMessage, now, providerOrId)
+  }
+  else {
+    db.query('UPDATE integrations SET last_synced_at = ?, last_error = ?, updated_at = ? WHERE provider = ?')
+      .run(now, errorMessage, now, providerOrId.trim().toLowerCase())
+  }
+}
+
+export function deleteIntegration(db: Database, id: number): boolean {
+  const res = db.query('DELETE FROM integrations WHERE id = ?').run(id)
+  return res.changes > 0
+}
+
+export function saveIntegration(db: Database, provider: string, label: string, config: Record<string, unknown>, secret?: string): IntegrationRecord {
+  const normalizedProvider = provider.trim().toLowerCase()
+  const ciphertext = secret ? encryptSecret(secret) : null
+  const now = new Date().toISOString()
+  const existing = db.query('SELECT id, secret_ciphertext FROM integrations WHERE provider = ?').get(normalizedProvider) as { id: number; secret_ciphertext: string | null } | null
+  if (existing) {
+    db.query('UPDATE integrations SET label = ?, config_json = ?, secret_ciphertext = ?, enabled = 1, last_error = NULL, updated_at = ? WHERE id = ?')
+      .run(label, JSON.stringify(config), ciphertext ?? existing.secret_ciphertext, now, existing.id)
+  }
+  else {
+    db.query('INSERT INTO integrations (provider, label, config_json, secret_ciphertext, enabled, updated_at) VALUES (?, ?, ?, ?, 1, ?)')
+      .run(normalizedProvider, label, JSON.stringify(config), ciphertext, now)
+  }
+  const row = db.query('SELECT * FROM integrations WHERE provider = ?').get(normalizedProvider) as Record<string, any>
+  return mapIntegration(row)
 }
 
 export function startDevicePairing(db: Database, deviceName = 'Apple TV', platform: 'tvos' | 'macos' | 'ios' = 'tvos'): { code: string; expiresAt: string } {

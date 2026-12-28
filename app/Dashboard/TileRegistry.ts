@@ -1,8 +1,18 @@
 import type { Database } from 'bun:sqlite'
 import os from 'node:os'
 import { syncAllCloudAiAccounts } from './AiSyncService'
-import { buildAiLeaderboard, getBoardBySlug, putTileData, recordTileSnapshot, type TileRecord } from './Database'
-import { safeFetchText } from './SafeFetch'
+import {
+  buildAiLeaderboard,
+  getBoardBySlug,
+  getIntegrationByProvider,
+  getIntegrationSecret,
+  putTileData,
+  recordIntegrationSyncStatus,
+  recordTileSnapshot,
+  type TileRecord,
+} from './Database'
+import { extractUpcomingCalendarEvents } from './IcsParser'
+import { type SafeFetchOptions, safeFetchText } from './SafeFetch'
 
 export interface TileDefinition<TData extends Record<string, unknown> = Record<string, unknown>> {
   type: string
@@ -99,14 +109,48 @@ defineTile({
   },
 })
 
+async function pollOptionalJsonEndpoint(
+  db: Database,
+  provider: string,
+  tile: TileRecord,
+): Promise<Record<string, unknown> | null> {
+  const integration = getIntegrationByProvider(db, provider)
+  const configuredUrl = (typeof integration?.config?.url === 'string' && integration.config.url.trim())
+    || (typeof tile.settings.url === 'string' && tile.settings.url.trim())
+    || ''
+  if (!configuredUrl) return null
+  const secret = getIntegrationSecret(db, provider)
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+  }
+  try {
+    const res = await safeFetchText(configuredUrl, { headers, timeoutMs: 5000 })
+    if (!res.ok) {
+      if (integration) recordIntegrationSyncStatus(db, provider, `HTTP ${res.status}`)
+      return null
+    }
+    const parsed = JSON.parse(res.body) as Record<string, unknown>
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (integration) recordIntegrationSyncStatus(db, provider, null)
+      return { ...tile.data, ...parsed }
+    }
+  }
+  catch (err) {
+    if (integration) recordIntegrationSyncStatus(db, provider, err instanceof Error ? err.message : String(err))
+  }
+  return null
+}
+
 defineTile({
   type: 'analytics-hq',
   name: 'AnalyticsHQ',
   category: 'analytics',
   defaultSpan: { cols: 2, rows: 1 },
   defaultRefreshSeconds: 60,
-  async fetch(tile) {
-    return { data: tile.data }
+  async fetch(tile, db) {
+    const live = await pollOptionalJsonEndpoint(db, 'analytics-hq', tile)
+    return { data: live ?? tile.data }
   },
 })
 
@@ -116,8 +160,9 @@ defineTile({
   category: 'operations',
   defaultSpan: { cols: 2, rows: 1 },
   defaultRefreshSeconds: 30,
-  async fetch(tile) {
-    return { data: tile.data }
+  async fetch(tile, db) {
+    const live = await pollOptionalJsonEndpoint(db, 'log-hq', tile)
+    return { data: live ?? tile.data }
   },
 })
 
@@ -230,7 +275,11 @@ function fmtCompact(n: number): string {
   return String(n)
 }
 
-function resolveGithubToken(): string {
+export function resolveGithubToken(db?: Database): string {
+  if (db) {
+    const stored = getIntegrationSecret(db, 'github')
+    if (stored) return stored.trim()
+  }
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ''
 }
 
@@ -352,11 +401,11 @@ defineTile({
   category: 'engineering',
   defaultSpan: { cols: 2, rows: 1 },
   defaultRefreshSeconds: 120,
-  async fetch(tile) {
+  async fetch(tile, db) {
     const orgs = Array.isArray(tile.settings.orgs)
       ? tile.settings.orgs.map(String)
       : [...STACKS_OPEN_SOURCE_ORGS]
-    const token = resolveGithubToken()
+    const token = resolveGithubToken(db)
     const headers: Record<string, string> = {
       'Accept': 'application/vnd.github+json',
       'User-Agent': 'stacks-dashboard',
@@ -409,7 +458,7 @@ defineTile({
   category: 'engineering',
   defaultSpan: { cols: 2, rows: 1 },
   defaultRefreshSeconds: 120,
-  async fetch(tile) {
+  async fetch(tile, db) {
     const githubUser = String(tile.settings.githubUser ?? '').trim()
     if (!githubUser) return { data: tile.data }
     const orgs = Array.isArray(tile.settings.orgs)
@@ -417,7 +466,7 @@ defineTile({
       : [...STACKS_OPEN_SOURCE_ORGS]
     const orgSet = new Set(orgs.map(o => o.toLowerCase()))
     const orgQuery = orgs.slice(0, 8).map(o => `org:${o}`).join(' ')
-    const token = resolveGithubToken()
+    const token = resolveGithubToken(db)
     const headers: Record<string, string> = {
       'Accept': 'application/vnd.github+json',
       'User-Agent': 'stacks-dashboard',
@@ -551,9 +600,122 @@ defineTile({
   },
 })
 
+type TileFetcher = (url: string, opts?: SafeFetchOptions) => Promise<{ status: number; ok: boolean; durationMs: number; body: string }>
+
+export async function fetchGitHubActivityData(
+  repo: string,
+  token: string,
+  fallback: Record<string, unknown>,
+  fetcher: TileFetcher = safeFetchText,
+): Promise<Record<string, unknown>> {
+  const cleanRepo = repo.trim().replace(/^\/+|\/+$/g, '') || 'stacksjs/stacks'
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)) return fallback
+  const headers: Record<string, string> = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'stacks-dashboard',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
+
+  const [repoRes, prsRes, relRes] = await Promise.all([
+    fetcher(`https://api.github.com/repos/${cleanRepo}`, { headers, timeoutMs: 6000 }),
+    fetcher(`https://api.github.com/repos/${cleanRepo}/pulls?state=open&sort=updated&direction=desc&per_page=4`, { headers, timeoutMs: 6000 }),
+    fetcher(`https://api.github.com/repos/${cleanRepo}/releases/latest`, { headers, timeoutMs: 6000 }),
+  ])
+
+  if (!repoRes.ok && !prsRes.ok) return fallback
+
+  const repoJson = repoRes.ok ? JSON.parse(repoRes.body) as { stargazers_count?: number } : {}
+  const prsJson = prsRes.ok ? JSON.parse(prsRes.body) as Array<Record<string, any>> : []
+  const relJson = relRes.ok ? JSON.parse(relRes.body) as { tag_name?: string } : {}
+
+  const prs = Array.isArray(prsJson)
+    ? prsJson.slice(0, 4).map((pr) => {
+        const mins = Math.max(1, Math.round((Date.now() - Date.parse(String(pr.updated_at ?? ''))) / 60_000))
+        const updated = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`
+        return {
+          number: Number(pr.number ?? 0),
+          title: String(pr.title ?? ''),
+          author: String(pr.user?.login ?? 'team'),
+          checks: pr.draft ? 'pending' : 'passing',
+          updated,
+        }
+      })
+    : []
+
+  return {
+    ...fallback,
+    repo: cleanRepo,
+    stars: typeof repoJson.stargazers_count === 'number' ? repoJson.stargazers_count : (fallback.stars ?? 0),
+    openPrs: prsRes.ok ? prs.length : (fallback.openPrs ?? 0),
+    latestRelease: relJson.tag_name || String(fallback.latestRelease ?? 'v0.75'),
+    prs: prs.length > 0 ? prs : (fallback.prs ?? []),
+  }
+}
+
+export async function fetchCalendarTileData(
+  icsUrl: string,
+  fallback: Record<string, unknown>,
+  fetcher: TileFetcher = safeFetchText,
+  now = new Date(),
+): Promise<{ data: Record<string, unknown>; eventCount: number }> {
+  const url = icsUrl.trim()
+  if (!url) return { data: fallback, eventCount: 0 }
+  const res = await fetcher(url, { headers: { Accept: 'text/calendar, text/plain' }, timeoutMs: 6000 })
+  if (!res.ok) throw new Error(`Calendar feed returned HTTP ${res.status}`)
+  const events = extractUpcomingCalendarEvents(res.body, now, 4)
+  return {
+    data: { ...fallback, events },
+    eventCount: events.length,
+  }
+}
+
+defineTile({
+  type: 'github-activity',
+  name: 'GitHub Activity',
+  category: 'engineering',
+  defaultSpan: { cols: 3, rows: 2 },
+  defaultRefreshSeconds: 120,
+  async fetch(tile, db) {
+    const repo = String(tile.settings.repo ?? tile.data.repo ?? 'stacksjs/stacks')
+    const token = resolveGithubToken(db)
+    try {
+      const data = await fetchGitHubActivityData(repo, token, tile.data)
+      if (getIntegrationByProvider(db, 'github')) recordIntegrationSyncStatus(db, 'github', null)
+      return { data, snapshot: { metricKey: 'github_stars', value: Number(data.stars ?? 0) } }
+    }
+    catch (err) {
+      if (getIntegrationByProvider(db, 'github')) recordIntegrationSyncStatus(db, 'github', err instanceof Error ? err.message : String(err))
+      return { data: tile.data }
+    }
+  },
+})
+
+defineTile({
+  type: 'calendar',
+  name: 'Team Calendar',
+  category: 'team',
+  defaultSpan: { cols: 2, rows: 2 },
+  defaultRefreshSeconds: 300,
+  async fetch(tile, db) {
+    const integration = getIntegrationByProvider(db, 'calendar')
+    const secretUrl = getIntegrationSecret(db, 'calendar')
+    const configuredUrl = secretUrl
+      || (typeof integration?.config?.url === 'string' ? integration.config.url : '')
+      || (typeof tile.settings.icsUrl === 'string' ? tile.settings.icsUrl : '')
+    if (!configuredUrl.trim()) return { data: tile.data }
+    try {
+      const { data, eventCount } = await fetchCalendarTileData(configuredUrl, tile.data)
+      if (integration) recordIntegrationSyncStatus(db, 'calendar', null)
+      return { data, snapshot: { metricKey: 'calendar_events', value: eventCount } }
+    }
+    catch (err) {
+      if (integration) recordIntegrationSyncStatus(db, 'calendar', err instanceof Error ? err.message : String(err))
+      return { data: tile.data }
+    }
+  },
+})
+
 for (const passthrough of [
-  { type: 'github-activity', name: 'GitHub Activity', category: 'engineering' as const, defaultSpan: { cols: 3, rows: 2 }, defaultRefreshSeconds: 120 },
-  { type: 'calendar', name: 'Team Calendar', category: 'team' as const, defaultSpan: { cols: 2, rows: 2 }, defaultRefreshSeconds: 300 },
   { type: 'team-presence', name: 'Team Presence', category: 'team' as const, defaultSpan: { cols: 1, rows: 2 }, defaultRefreshSeconds: 120 },
   { type: 'metrics-sparkline', name: 'Metrics Sparkline', category: 'analytics' as const, defaultSpan: { cols: 2, rows: 1 }, defaultRefreshSeconds: 30 },
   { type: 'tasks-markdown', name: 'Sprint Priorities', category: 'engineering' as const, defaultSpan: { cols: 1, rows: 3 }, defaultRefreshSeconds: 60 },
