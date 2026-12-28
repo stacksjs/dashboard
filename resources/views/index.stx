@@ -13,6 +13,8 @@ const pageTitle = `${board?.name ?? 'Stacks Dashboard'} — Stacks Dashboard`
 </script>
 
 <script client>
+import { dashboardApiFetch } from '~/resources/functions/dashboard-api'
+
 const currentSlug = state('studio')
 const connectionStatus = state<'connected' | 'reconnecting' | 'polling'>('connected')
 const pairModalOpen = state(false)
@@ -33,7 +35,7 @@ function cycleBackdrop(): void {
 
 async function saveTilePosition(): Promise<void> {
   editorNotice.set('')
-  const res = await fetch(`/api/tiles/${editTileId()}/position`, {
+  const res = await dashboardApiFetch(`/api/tiles/${editTileId()}/position`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position: editTilePos().trim().toLowerCase() }),
@@ -44,7 +46,7 @@ async function saveTilePosition(): Promise<void> {
 
 async function refreshNow(): Promise<void> {
   try {
-    await fetch(`/api/boards/${currentSlug()}/refresh`, { method: 'POST', cache: 'no-store' })
+    await dashboardApiFetch(`/api/boards/${currentSlug()}/refresh`, { method: 'POST' })
     lastUpdated.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
   }
   catch {}
@@ -54,7 +56,7 @@ async function confirmPair(): Promise<void> {
   pairNotice.set('')
   const code = pairCodeInput().trim().toUpperCase()
   if (!code) return
-  const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+  const res = await dashboardApiFetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ boardSlug: currentSlug() }),
@@ -113,95 +115,97 @@ useEventListener('keydown', (e: KeyboardEvent) => {
     <div class="apple-backdrop-scrim"></div>
   </div>
 
-  <header class="flex relative z-10 items-center justify-between pb-1 pt-4 px-5">
-    <div class="flex gap-2.5 items-center px-3.5 py-1.5 rounded-full apple-glass-pill">
-      <div class="flex items-center justify-center h-6 w-6 font-semibold text-black text-xs bg-white rounded-full shadow-sm">S</div>
-      <span class="font-semibold text-sm text-white tracking-tight">Stacks Dashboard</span>
-      <span class="font-medium text-white/65 text-xs">· {{ board?.name }}</span>
-    </div>
-    <div class="flex gap-1.5 items-center px-2 py-1.5 rounded-full apple-glass-pill">
-      <div class="flex gap-1.5 items-center px-2.5 py-1 bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">
-        <StatusDot status="operational" pulse="true" size="6" />
-        <span class="font-medium text-[#30D158] text-[11px]" :text="lastUpdated()" />
+  <main class="flex relative z-10 flex-1 flex-col">
+    <header class="flex items-center justify-between pb-1 pt-4 px-5">
+      <div class="flex gap-2.5 items-center px-3.5 py-1.5 rounded-full apple-glass-pill">
+        <div class="flex items-center justify-center h-6 w-6 font-semibold text-black text-xs bg-white rounded-full shadow-sm">S</div>
+        <span class="font-semibold text-sm text-white tracking-tight">Stacks Dashboard</span>
+        <span class="font-medium text-white/65 text-xs">· {{ board?.name }}</span>
       </div>
-      <button type="button" @click="cycleBackdrop()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Scene</button>
-      <button type="button" @click="refreshNow()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Refresh</button>
-      <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Layout</button>
-      <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition active:scale-[0.98]">Pair Apple TV</button>
-      <a href="/leaderboard" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Leaderboard</a>
-      <a href="/settings" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Settings</a>
+      <div class="flex gap-1.5 items-center px-2 py-1.5 rounded-full apple-glass-pill">
+        <div class="flex gap-1.5 items-center px-2.5 py-1 bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">
+          <StatusDot status="operational" pulse="true" size="6" />
+          <span class="font-medium text-[#30D158] text-[11px]" :text="lastUpdated()"></span>
+        </div>
+        <button type="button" @click="cycleBackdrop()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Scene</button>
+        <button type="button" @click="refreshNow()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Refresh</button>
+        <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Layout</button>
+        <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition active:scale-[0.98]">Pair Apple TV</button>
+        <a href="/leaderboard" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Leaderboard</a>
+        <a href="/settings" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Settings</a>
+      </div>
+    </header>
+
+    <div class="flex flex-1 flex-col p-5 pb-16 pt-3">
+      <Grid columns="{{ board?.columns ?? 5 }}" rows="{{ board?.rows ?? 4 }}" gap="16" class="flex-1 min-h-[calc(100dvh-164px)]">
+        @foreach(tiles as tile)
+          <DashboardTile position="{{ tile.position }}" title="{{ tile.title }}" status="{{ tile.status }}">
+            @if(tile.type === 'time-weather')
+              <TimeWeatherTile :data="tile.data" />
+            @elseif(tile.type === 'team-work')
+              <TeamWorkTile :data="tile.data" />
+            @elseif(tile.type === 'ai-token-usage')
+              <AiTokenUsageTile :data="tile.data" />
+            @elseif(tile.type === 'issues-tickets')
+              <IssuesTicketsTile :data="tile.data" />
+            @elseif(tile.type === 'analytics-hq')
+              <AnalyticsHqTile :data="tile.data" />
+            @elseif(tile.type === 'log-hq')
+              <LogHqTile :data="tile.data" />
+            @elseif(tile.type === 'ecosystem-downloads')
+              <EcosystemDownloadsTile :data="tile.data" />
+            @elseif(tile.type === 'github-activity')
+              <GitHubActivityTile :data="tile.data" />
+            @elseif(tile.type === 'calendar')
+              <CalendarTile :data="tile.data" />
+            @elseif(tile.type === 'uptime-status')
+              <UptimeStatusTile :data="tile.data" />
+            @elseif(tile.type === 'team-presence')
+              <TeamPresenceTile :data="tile.data" />
+            @elseif(tile.type === 'metrics-sparkline')
+              <MetricsSparklineTile :data="tile.data" />
+            @elseif(tile.type === 'now-playing')
+              <NowPlayingTile :data="tile.data" />
+            @elseif(tile.type === 'tasks-markdown')
+              <TasksMarkdownTile :data="tile.data" />
+            @elseif(tile.type === 'deploy-feed')
+              <DeployFeedTile :data="tile.data" />
+            @elseif(tile.type === 'system-telemetry')
+              <SystemTelemetryTile :data="tile.data" />
+            @endif
+          </DashboardTile>
+        @endforeach
+      </Grid>
     </div>
-  </header>
 
-  <main class="flex relative z-10 flex-1 flex-col p-5 pt-4">
-    <Grid columns="{{ board?.columns ?? 5 }}" rows="{{ board?.rows ?? 4 }}" gap="16" class="flex-1 min-h-[calc(100dvh-88px)]">
-      @foreach(tiles as tile)
-        <DashboardTile position="{{ tile.position }}" title="{{ tile.title }}" status="{{ tile.status }}">
-          @if(tile.type === 'time-weather')
-            <TimeWeatherTile :data="tile.data" />
-          @elseif(tile.type === 'team-work')
-            <TeamWorkTile :data="tile.data" />
-          @elseif(tile.type === 'ai-token-usage')
-            <AiTokenUsageTile :data="tile.data" />
-          @elseif(tile.type === 'issues-tickets')
-            <IssuesTicketsTile :data="tile.data" />
-          @elseif(tile.type === 'analytics-hq')
-            <AnalyticsHqTile :data="tile.data" />
-          @elseif(tile.type === 'log-hq')
-            <LogHqTile :data="tile.data" />
-          @elseif(tile.type === 'ecosystem-downloads')
-            <EcosystemDownloadsTile :data="tile.data" />
-          @elseif(tile.type === 'github-activity')
-            <GitHubActivityTile :data="tile.data" />
-          @elseif(tile.type === 'calendar')
-            <CalendarTile :data="tile.data" />
-          @elseif(tile.type === 'uptime-status')
-            <UptimeStatusTile :data="tile.data" />
-          @elseif(tile.type === 'team-presence')
-            <TeamPresenceTile :data="tile.data" />
-          @elseif(tile.type === 'metrics-sparkline')
-            <MetricsSparklineTile :data="tile.data" />
-          @elseif(tile.type === 'now-playing')
-            <NowPlayingTile :data="tile.data" />
-          @elseif(tile.type === 'tasks-markdown')
-            <TasksMarkdownTile :data="tile.data" />
-          @elseif(tile.type === 'deploy-feed')
-            <DeployFeedTile :data="tile.data" />
-          @elseif(tile.type === 'system-telemetry')
-            <SystemTelemetryTile :data="tile.data" />
-          @endif
-        </DashboardTile>
-      @endforeach
-    </Grid>
-  </main>
-
-  <div :if="editorOpen()" class="flex fixed inset-y-0 right-0 flex-col gap-4 p-6 w-96 bg-[#10141F]/95 border-l border-white/15 shadow-2xl backdrop-blur-xl">
-    <div class="flex items-center justify-between">
-      <h2 class="font-semibold text-sm text-white">Bento Grid Layout Editor</h2>
-      <button type="button" @click="editorOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
-    </div>
-    <p class="text-slate-400 text-xs">Move any tile using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
-    <select x-model.number="editTileId" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
-      @foreach(tiles as t)
-        <option value="{{ t.id }}">{{ t.title }} ({{ t.position }})</option>
-      @endforeach
-    </select>
-    <input x-model.trim="editTilePos" placeholder="a1:b2" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-    <p :if="editorNotice()" class="text-indigo-300 text-xs" :text="editorNotice()" />
-    <button type="button" @click="saveTilePosition()" class="px-4 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Apply Coordinate</button>
-  </div>
-
-  <div :if="pairModalOpen()" class="flex fixed inset-0 items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="flex flex-col gap-4 p-6 max-w-md w-full bg-[#10141F] border border-white/15 rounded-2xl">
+    <div :if="editorOpen()" class="flex fixed inset-y-0 right-0 z-30 flex-col gap-4 p-6 w-96 bg-[#10141F]/95 border-l border-white/15 shadow-2xl backdrop-blur-xl">
       <div class="flex items-center justify-between">
-        <h2 class="font-semibold text-base text-white">Pair Apple TV</h2>
-        <button type="button" @click="pairModalOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
+        <h2 class="font-semibold text-sm text-white">Bento Grid Layout Editor</h2>
+        <button type="button" @click="editorOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
       </div>
-      <p class="text-slate-400 text-xs">Enter the 6-character code displayed on your Apple TV to connect it to this board.</p>
-      <input x-model.trim="pairCodeInput" placeholder="e.g. ABCD12" class="px-3 py-2 font-mono text-center text-lg text-white tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
-      <p :if="pairNotice()" class="text-emerald-400 text-xs" :text="pairNotice()" />
-      <button type="button" @click="confirmPair()" class="px-4 py-2 font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl">Confirm Pairing</button>
+      <p class="text-slate-400 text-xs">Move any tile using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
+      <select x-model.number="editTileId" class="px-3 py-2 text-white text-xs bg-black/40 border border-white/15 rounded-xl">
+        @foreach(tiles as t)
+          <option value="{{ t.id }}">{{ t.title }} ({{ t.position }})</option>
+        @endforeach
+      </select>
+      <input x-model.trim="editTilePos" placeholder="a1:b2" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+      <p :if="editorNotice()" class="text-indigo-300 text-xs" :text="editorNotice()"></p>
+      <button type="button" @click="saveTilePosition()" class="px-4 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Apply Coordinate</button>
     </div>
-  </div>
+
+    <div :if="pairModalOpen()" class="flex fixed inset-0 z-30 items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <div class="flex flex-col gap-4 p-6 max-w-md w-full bg-[#10141F] border border-white/15 rounded-2xl">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-base text-white">Pair Apple TV</h2>
+          <button type="button" @click="pairModalOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
+        </div>
+        <p class="text-slate-400 text-xs">Enter the 6-character code displayed on your Apple TV to connect it to this board.</p>
+        <input x-model.trim="pairCodeInput" placeholder="e.g. ABCD12" class="px-3 py-2 font-mono text-center text-lg text-white tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
+        <p :if="pairNotice()" class="text-emerald-400 text-xs" :text="pairNotice()"></p>
+        <button type="button" @click="confirmPair()" class="px-4 py-2 font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl">Confirm Pairing</button>
+      </div>
+    </div>
+  </main>
 </body>
 </html>

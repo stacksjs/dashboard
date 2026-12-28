@@ -10,6 +10,8 @@ const pageTitle = 'Settings & AI Accounts — Stacks Dashboard'
 </script>
 
 <script client>
+import { dashboardApiFetch } from '~/resources/functions/dashboard-api'
+
 interface AiAccountItem {
   id: number
   memberId: number
@@ -95,8 +97,8 @@ function setStatus(msg: string, isErr = false): void {
 async function loadTeamAndAccounts(): Promise<void> {
   try {
     const [mRes, aRes] = await Promise.all([
-      fetch('/api/team-members', { cache: 'no-store' }),
-      fetch('/api/ai-accounts', { cache: 'no-store' }),
+      dashboardApiFetch('/api/team-members'),
+      dashboardApiFetch('/api/ai-accounts'),
     ])
     if (mRes.ok) {
       const mData = await mRes.json() as { members: TeamMemberItem[] }
@@ -119,7 +121,7 @@ async function addTeamMember(): Promise<void> {
     setStatus('Member name is required.', true)
     return
   }
-  const res = await fetch('/api/team-members', {
+  const res = await dashboardApiFetch('/api/team-members', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -143,17 +145,9 @@ async function addTeamMember(): Promise<void> {
   setStatus(`Added ${data.member?.name ?? name} to the team.`)
 }
 
-async function removeTeamMember(memberId: number): Promise<void> {
-  const res = await fetch(`/api/team-members/${memberId}`, { method: 'DELETE' })
-  if (res.ok) {
-    await loadTeamAndAccounts()
-    setStatus('Team member removed.')
-  }
-}
-
 async function connectAiAccount(): Promise<void> {
   generatedSyncCmd.set('')
-  const res = await fetch('/api/ai-accounts', {
+  const res = await dashboardApiFetch('/api/ai-accounts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -184,7 +178,7 @@ async function connectAiAccount(): Promise<void> {
 async function testAccount(accountId: number): Promise<void> {
   busyAccountId.set(accountId)
   try {
-    const res = await fetch(`/api/ai-accounts/${accountId}/test`, { method: 'POST', cache: 'no-store' })
+    const res = await dashboardApiFetch(`/api/ai-accounts/${accountId}/test`, { method: 'POST' })
     const data = await res.json() as { ok?: boolean; message?: string; latencyMs?: number; error?: string }
     await loadTeamAndAccounts()
     const suffix = data.latencyMs ? ` (${data.latencyMs}ms)` : ''
@@ -198,7 +192,7 @@ async function testAccount(accountId: number): Promise<void> {
 async function syncAccount(accountId: number): Promise<void> {
   busyAccountId.set(accountId)
   try {
-    const res = await fetch(`/api/ai-accounts/${accountId}/sync`, { method: 'POST', cache: 'no-store' })
+    const res = await dashboardApiFetch(`/api/ai-accounts/${accountId}/sync`, { method: 'POST' })
     const data = await res.json() as { ok?: boolean; inserted?: number; error?: string }
     await loadTeamAndAccounts()
     if (data.ok) {
@@ -216,7 +210,7 @@ async function syncAccount(accountId: number): Promise<void> {
 async function rotateAccountToken(accountId: number): Promise<void> {
   busyAccountId.set(accountId)
   try {
-    const res = await fetch(`/api/ai-accounts/${accountId}/rotate-token`, { method: 'POST', cache: 'no-store' })
+    const res = await dashboardApiFetch(`/api/ai-accounts/${accountId}/rotate-token`, { method: 'POST' })
     const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
     if (data.ok && data.syncCommand) {
       generatedSyncCmd.set(data.syncCommand)
@@ -234,7 +228,7 @@ async function rotateAccountToken(accountId: number): Promise<void> {
 async function disconnectAccount(accountId: number): Promise<void> {
   busyAccountId.set(accountId)
   try {
-    const res = await fetch(`/api/ai-accounts/${accountId}`, { method: 'DELETE' })
+    const res = await dashboardApiFetch(`/api/ai-accounts/${accountId}`, { method: 'DELETE' })
     if (res.ok) {
       await loadTeamAndAccounts()
       setStatus('AI account disconnected.')
@@ -259,7 +253,7 @@ async function copySyncCommand(): Promise<void> {
 
 async function saveBoardTheme(): Promise<void> {
   setStatus('')
-  const res = await fetch(`/api/boards/${selectedBoard()}`, {
+  const res = await dashboardApiFetch(`/api/boards/${selectedBoard()}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ theme: themeMode(), rotationSeconds: Number(rotationSec()) || 0 }),
@@ -269,7 +263,7 @@ async function saveBoardTheme(): Promise<void> {
 
 async function saveIntegrationSecret(): Promise<void> {
   setStatus('')
-  const res = await fetch('/api/integrations', {
+  const res = await dashboardApiFetch('/api/integrations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider: provider(), label: providerLabel(), secret: providerSecret() }),
@@ -282,7 +276,7 @@ async function confirmTv(): Promise<void> {
   setStatus('')
   const code = tvCode().trim().toUpperCase()
   if (!code) return
-  const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+  const res = await dashboardApiFetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ boardSlug: selectedBoard() }),
@@ -310,255 +304,257 @@ onMount(() => {
     <div class="apple-backdrop-scrim"></div>
   </div>
 
-  <header class="flex relative z-10 flex-wrap gap-3 items-center justify-between pb-2 pt-4 px-6">
-    <div class="flex gap-3 items-center px-4 py-1.5 rounded-full apple-glass-pill">
-      <a href="/" class="font-medium text-white/75 text-xs hover:text-white transition">← Wallboard</a>
-      <span class="text-white/30">/</span>
-      <a href="/leaderboard" class="font-medium text-white/75 text-xs hover:text-white transition">AI Leaderboard</a>
-      <span class="text-white/30">/</span>
-      <h1 class="font-semibold text-sm text-white tracking-tight">Settings &amp; AI Accounts</h1>
-    </div>
-    <span :if="notice()" :class="noticeError() ? 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#FF453A]' : 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#30D158]'" :text="notice()" />
-  </header>
-
-  <main class="flex relative z-10 flex-col gap-5 mx-auto p-5 max-w-6xl">
-    {{-- Priority 1: Team Members & AI Account Connections --}}
-    <section class="flex flex-col gap-5 p-6 rounded-3xl dash-tile">
-      <div class="flex flex-wrap gap-3 items-start justify-between">
-        <div class="flex flex-col gap-1">
-          <h2 class="font-semibold text-lg text-white tracking-tight">Team AI Account Connections</h2>
-          <p class="text-white/65 text-xs">Connect Claude, Codex / ChatGPT, and Antigravity / Gemini per team member. Secrets are encrypted at rest with AES-256-GCM; local CLI collectors read aggregate token &amp; session counts only, never prompt contents.</p>
-        </div>
-        <button type="button" @click="showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">
-          <span :text="showAddMember() ? 'Cancel' : '+ Add Team Member'" />
-        </button>
+  <main class="relative z-10 pb-16">
+    <header class="flex flex-wrap gap-3 items-center justify-between pb-2 pt-4 px-6">
+      <div class="flex gap-3 items-center px-4 py-1.5 rounded-full apple-glass-pill">
+        <a href="/" class="font-medium text-white/75 text-xs hover:text-white transition">← Wallboard</a>
+        <span class="text-white/30">/</span>
+        <a href="/leaderboard" class="font-medium text-white/75 text-xs hover:text-white transition">AI Leaderboard</a>
+        <span class="text-white/30">/</span>
+        <h1 class="font-semibold text-sm text-white tracking-tight">Settings &amp; AI Accounts</h1>
       </div>
+      <span :if="notice()" :class="noticeError() ? 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#FF453A]' : 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#30D158]'" :text="notice()"></span>
+    </header>
 
-      {{-- Team Member Picker --}}
-      <div class="flex flex-wrap gap-2 items-center">
-        <template :for="m in teamMembers()">
+    <div class="flex flex-col gap-5 mx-auto p-5 max-w-6xl">
+      {{-- Priority 1: Team Members & AI Account Connections --}}
+      <section class="flex flex-col gap-5 p-6 rounded-3xl dash-tile">
+        <div class="flex flex-wrap gap-3 items-start justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="font-semibold text-lg text-white tracking-tight">Team AI Account Connections</h2>
+            <p class="text-white/65 text-xs">Connect Claude, Codex / ChatGPT, and Antigravity / Gemini per team member. Secrets are encrypted at rest with AES-256-GCM; local CLI collectors read aggregate token &amp; session counts only, never prompt contents.</p>
+          </div>
+          <button type="button" @click="showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">
+            <span :text="showAddMember() ? 'Cancel' : '+ Add Team Member'"></span>
+          </button>
+        </div>
+
+        {{-- Team Member Picker --}}
+        <div class="flex flex-wrap gap-2 items-center">
+          <template :for="m in teamMembers()">
+            <button
+              type="button"
+              @click="selectedMemberId.set(m.id)"
+              :class="selectedMemberId() === m.id ? 'flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-black font-semibold text-xs transition' : 'flex items-center gap-2 px-3.5 py-2 rounded-2xl dash-well text-white/85 hover:bg-white/15 font-medium text-xs transition'"
+            >
+              <img :if="m.avatarUrl" :src="m.avatarUrl" :alt="m.name" class="object-cover h-5 w-5 border border-black/15 rounded-full" />
+              <span :text="m.name"></span>
+              <span class="font-mono text-[10px] opacity-65" :text="`(${m.accounts.length})`"></span>
+            </button>
+          </template>
+        </div>
+
+        {{-- Inline Add Member Form --}}
+        <div :if="showAddMember()" class="grid gap-3 grid-cols-1 sm:grid-cols-4 p-4 rounded-2xl dash-well">
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>Display Name</span>
+            <input x-model.trim="newMemberName" placeholder="e.g. Avery" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>GitHub Handle</span>
+            <input x-model.trim="newMemberGithub" placeholder="e.g. averydev" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <label class="flex flex-col gap-1 text-[11px] text-white/65">
+            <span>Role</span>
+            <input x-model.trim="newMemberRole" placeholder="Core Engineer" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <div class="flex flex-col gap-1 justify-end">
+            <button type="button" @click="addTeamMember()" class="px-4 py-2 font-semibold text-black text-sm bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl transition">Save Member</button>
+          </div>
+        </div>
+
+        {{-- Three First-Class Provider Cards --}}
+        <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
           <button
             type="button"
-            @click="selectedMemberId.set(m.id)"
-            :class="selectedMemberId() === m.id ? 'flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-black font-semibold text-xs transition' : 'flex items-center gap-2 px-3.5 py-2 rounded-2xl dash-well text-white/85 hover:bg-white/15 font-medium text-xs transition'"
+            @click="aiProvider.set('claude')"
+            :class="aiProvider() === 'claude' ? 'text-left p-4 rounded-2xl bg-[#0A84FF]/20 border border-[#0A84FF]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
           >
-            <img :if="m.avatarUrl" :src="m.avatarUrl" :alt="m.name" class="object-cover h-5 w-5 border border-black/15 rounded-full" />
-            <span :text="m.name" />
-            <span class="font-mono text-[10px] opacity-65" :text="`(${m.accounts.length})`" />
+            <div class="flex items-center justify-between w-full">
+              <span class="font-semibold text-sm text-white">Anthropic / Claude</span>
+              <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#0A84FF] rounded-full"></span>
+            </div>
+            <span class="text-[11px] text-white/65">Admin Usage API (<code class="font-mono text-white/90">sk-ant-admin...</code>) or Claude Code / Claude Max local push.</span>
           </button>
-        </template>
-      </div>
 
-      {{-- Inline Add Member Form --}}
-      <div :if="showAddMember()" class="grid gap-3 grid-cols-1 sm:grid-cols-4 p-4 rounded-2xl dash-well">
-        <label class="flex flex-col gap-1 text-[11px] text-white/65">
-          <span>Display Name</span>
-          <input x-model.trim="newMemberName" placeholder="e.g. Avery" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <label class="flex flex-col gap-1 text-[11px] text-white/65">
-          <span>GitHub Handle</span>
-          <input x-model.trim="newMemberGithub" placeholder="e.g. averydev" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <label class="flex flex-col gap-1 text-[11px] text-white/65">
-          <span>Role</span>
-          <input x-model.trim="newMemberRole" placeholder="Core Engineer" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <div class="flex flex-col gap-1 justify-end">
-          <button type="button" @click="addTeamMember()" class="px-4 py-2 font-semibold text-black text-sm bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl transition">Save Member</button>
+          <button
+            type="button"
+            @click="aiProvider.set('codex')"
+            :class="aiProvider() === 'codex' ? 'text-left p-4 rounded-2xl bg-[#FF9F0A]/20 border border-[#FF9F0A]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+          >
+            <div class="flex items-center justify-between w-full">
+              <span class="font-semibold text-sm text-white">OpenAI / Codex / ChatGPT</span>
+              <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#FF9F0A] rounded-full"></span>
+            </div>
+            <span class="text-[11px] text-white/65">OpenAI Organization Usage API (<code class="font-mono text-white/90">ADMIN_API_KEY</code>) or Codex CLI / ChatGPT local push.</span>
+          </button>
+
+          <button
+            type="button"
+            @click="aiProvider.set('gemini')"
+            :class="aiProvider() === 'gemini' ? 'text-left p-4 rounded-2xl bg-[#30D158]/20 border border-[#30D158]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+          >
+            <div class="flex items-center justify-between w-full">
+              <span class="font-semibold text-sm text-white">Google / Antigravity / Gemini</span>
+              <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#30D158] rounded-full"></span>
+            </div>
+            <span class="text-[11px] text-white/65">Gemini API / Cloud Monitoring or local Antigravity session usage push.</span>
+          </button>
         </div>
-      </div>
 
-      {{-- Three First-Class Provider Cards --}}
-      <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
-        <button
-          type="button"
-          @click="aiProvider.set('claude')"
-          :class="aiProvider() === 'claude' ? 'text-left p-4 rounded-2xl bg-[#0A84FF]/20 border border-[#0A84FF]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
-        >
+        {{-- Connection Form --}}
+        <div class="flex flex-col gap-4 p-4 rounded-2xl dash-well">
+          <div class="flex flex-wrap gap-3 items-center justify-between">
+            <span class="font-semibold text-sm text-white">Connect <span :text="providerHeadline()"></span></span>
+            <div class="flex gap-1.5 p-1 bg-black/40 border border-white/15 rounded-full">
+              <button type="button" @click="aiMode.set('cloud_api')" :class="aiMode() === 'cloud_api' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Cloud Admin API</button>
+              <button type="button" @click="aiMode.set('local_cli')" :class="aiMode() === 'local_cli' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Local CLI / Subscription</button>
+            </div>
+          </div>
+
+          <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
+            <label class="flex flex-col gap-1 text-[11px] text-white/65">
+              <span>Account Label (optional)</span>
+              <input x-model.trim="aiLabel" placeholder="e.g. Chris · Claude Max" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            </label>
+            <label class="flex flex-col gap-1 text-[11px] text-white/65">
+              <span>Org / Key / User Filter ID (optional)</span>
+              <input x-model.trim="aiExternalId" placeholder="Optional API key or user ID filter" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            </label>
+            <label :if="aiMode() === 'cloud_api'" class="flex flex-col gap-1 text-[11px] text-white/65">
+              <span>API Key / OAuth Token (AES-256-GCM)</span>
+              <input x-model.trim="aiSecret" type="password" :placeholder="secretPlaceholder()" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            </label>
+            <label :if="aiMode() === 'local_cli'" class="flex gap-2.5 items-center pt-5 text-white/80 text-xs">
+              <input x-model="aiLocalCollect" type="checkbox" class="h-4 w-4 rounded" />
+              <span>Also auto-collect on this Mac's Desktop Agent (aggregate counts only)</span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap gap-3 items-center justify-between">
+            <span class="text-[11px] text-white/55">
+              <span :if="aiMode() === 'cloud_api'">Polled automatically by the refresh scheduler. Raw keys are never returned by the API.</span>
+              <span :if="aiMode() === 'local_cli'">Generates a one-time authenticated bearer token and a one-line sync command for your workstation.</span>
+            </span>
+            <button type="button" @click="connectAiAccount()" class="px-4 py-2 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-xl transition active:scale-[0.98]">Connect Account</button>
+          </div>
+        </div>
+
+        {{-- Generated One-Line Local CLI Sync Command --}}
+        <div :if="generatedSyncCmd()" class="flex flex-col gap-2 p-4 bg-[#30D158]/10 border border-[#30D158]/35 rounded-2xl">
+          <div class="flex gap-2 items-center justify-between">
+            <span class="font-semibold text-[#30D158] text-xs">One-Line Local Agent Sync Command (token shown once)</span>
+            <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Copy Command</button>
+          </div>
+          <pre class="overflow-x-auto p-3 break-all font-mono text-[11px] text-white whitespace-pre-wrap bg-black/55 border border-white/10 rounded-xl" :text="generatedSyncCmd()"></pre>
+          <span class="text-[11px] text-white/65">Reads only local aggregate token &amp; session counters from your CLI telemetry directory. Prompt text is never read or uploaded.</span>
+        </div>
+
+        {{-- Connected Accounts List for Selected Member --}}
+        <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between">
-            <span class="font-semibold text-sm text-white">Anthropic / Claude</span>
-            <span class="h-2.5 w-2.5 bg-[#0A84FF] rounded-full" />
+            <h3 class="font-semibold text-white/60 text-xs tracking-wider uppercase">Connected AI Accounts</h3>
+            <span class="font-mono text-[11px] text-white/50"><span :text="String(selectedMemberAccounts().length)"></span> account(s) for selected member · <span :text="String(aiAccounts().length)"></span> team total</span>
           </div>
-          <span class="text-[11px] text-white/65">Admin Usage API (`sk-ant-admin...`) or Claude Code / Claude Max local push.</span>
-        </button>
 
-        <button
-          type="button"
-          @click="aiProvider.set('codex')"
-          :class="aiProvider() === 'codex' ? 'text-left p-4 rounded-2xl bg-[#FF9F0A]/20 border border-[#FF9F0A]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
-        >
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-sm text-white">OpenAI / Codex / ChatGPT</span>
-            <span class="h-2.5 w-2.5 bg-[#FF9F0A] rounded-full" />
+          <div :if="selectedMemberAccounts().length === 0" class="p-4 text-center text-white/55 text-xs rounded-2xl dash-well">
+            No AI accounts connected for this team member yet. Choose Claude, Codex, or Gemini above to link one.
           </div>
-          <span class="text-[11px] text-white/65">OpenAI Organization Usage API (`ADMIN_API_KEY`) or Codex CLI / ChatGPT local push.</span>
-        </button>
 
-        <button
-          type="button"
-          @click="aiProvider.set('gemini')"
-          :class="aiProvider() === 'gemini' ? 'text-left p-4 rounded-2xl bg-[#30D158]/20 border border-[#30D158]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
-        >
-          <div class="flex items-center justify-between">
-            <span class="font-semibold text-sm text-white">Google / Antigravity / Gemini</span>
-            <span class="h-2.5 w-2.5 bg-[#30D158] rounded-full" />
-          </div>
-          <span class="text-[11px] text-white/65">Gemini API / Cloud Monitoring or local Antigravity session usage push.</span>
-        </button>
-      </div>
-
-      {{-- Connection Form --}}
-      <div class="flex flex-col gap-4 p-4 rounded-2xl dash-well">
-        <div class="flex flex-wrap gap-3 items-center justify-between">
-          <span class="font-semibold text-sm text-white">Connect <span :text="providerHeadline()" /></span>
-          <div class="flex gap-1.5 p-1 bg-black/40 border border-white/15 rounded-full">
-            <button type="button" @click="aiMode.set('cloud_api')" :class="aiMode() === 'cloud_api' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Cloud Admin API</button>
-            <button type="button" @click="aiMode.set('local_cli')" :class="aiMode() === 'local_cli' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Local CLI / Subscription</button>
-          </div>
-        </div>
-
-        <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
-          <label class="flex flex-col gap-1 text-[11px] text-white/65">
-            <span>Account Label (optional)</span>
-            <input x-model.trim="aiLabel" placeholder="e.g. Chris · Claude Max" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-          </label>
-          <label class="flex flex-col gap-1 text-[11px] text-white/65">
-            <span>Org / Key / User Filter ID (optional)</span>
-            <input x-model.trim="aiExternalId" placeholder="Optional API key or user ID filter" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-          </label>
-          <label :if="aiMode() === 'cloud_api'" class="flex flex-col gap-1 text-[11px] text-white/65">
-            <span>API Key / OAuth Token (AES-256-GCM)</span>
-            <input x-model.trim="aiSecret" type="password" :placeholder="secretPlaceholder()" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-          </label>
-          <label :if="aiMode() === 'local_cli'" class="flex gap-2.5 items-center pt-5 text-white/80 text-xs">
-            <input x-model="aiLocalCollect" type="checkbox" class="h-4 w-4 rounded" />
-            <span>Also auto-collect on this Mac's Desktop Agent (aggregate counts only)</span>
-          </label>
-        </div>
-
-        <div class="flex flex-wrap gap-3 items-center justify-between">
-          <span class="text-[11px] text-white/55">
-            <span :if="aiMode() === 'cloud_api'">Polled automatically by the refresh scheduler. Raw keys are never returned by the API.</span>
-            <span :if="aiMode() === 'local_cli'">Generates a one-time authenticated bearer token and a one-line sync command for your workstation.</span>
-          </span>
-          <button type="button" @click="connectAiAccount()" class="px-4 py-2 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-xl transition active:scale-[0.98]">Connect Account</button>
-        </div>
-      </div>
-
-      {{-- Generated One-Line Local CLI Sync Command --}}
-      <div :if="generatedSyncCmd()" class="flex flex-col gap-2 p-4 bg-[#30D158]/10 border border-[#30D158]/35 rounded-2xl">
-        <div class="flex gap-2 items-center justify-between">
-          <span class="font-semibold text-[#30D158] text-xs">One-Line Local Agent Sync Command (token shown once)</span>
-          <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Copy Command</button>
-        </div>
-        <pre class="overflow-x-auto p-3 break-all font-mono text-[11px] text-white whitespace-pre-wrap bg-black/55 border border-white/10 rounded-xl" :text="generatedSyncCmd()" />
-        <span class="text-[11px] text-white/65">Reads only local aggregate token &amp; session counters from your CLI telemetry directory. Prompt text is never read or uploaded.</span>
-      </div>
-
-      {{-- Connected Accounts List for Selected Member --}}
-      <div class="flex flex-col gap-2">
-        <div class="flex items-center justify-between">
-          <h3 class="font-semibold text-white/60 text-xs tracking-wider uppercase">Connected AI Accounts</h3>
-          <span class="font-mono text-[11px] text-white/50"><span :text="String(selectedMemberAccounts().length)" /> account(s) for selected member · <span :text="String(aiAccounts().length)" /> team total</span>
-        </div>
-
-        <div :if="selectedMemberAccounts().length === 0" class="p-4 text-center text-white/55 text-xs rounded-2xl dash-well">
-          No AI accounts connected for this team member yet. Choose Claude, Codex, or Gemini above to link one.
-        </div>
-
-        <template :for="acct in selectedMemberAccounts()">
-          <div class="flex flex-wrap gap-3 items-center justify-between p-3.5 rounded-2xl dash-well">
-            <div class="flex flex-col gap-0.5 min-w-0">
-              <div class="flex flex-wrap gap-2 items-center">
-                <span class="font-semibold text-sm text-white" :text="acct.label" />
-                <span class="px-2 py-0.5 font-mono text-[10px] text-white/80 uppercase bg-white/10 rounded-full" :text="acct.provider" />
-                <span class="px-2 py-0.5 font-mono text-[#64D2FF] text-[10px] bg-[#0A84FF]/15 rounded-full" :text="acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'" />
-                <span :class="acct.lastSyncStatus === 'ok' ? 'px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] text-[10px] font-medium' : acct.lastSyncStatus === 'error' ? 'px-2 py-0.5 rounded-full bg-[#FF453A]/20 text-[#FF453A] text-[10px] font-medium' : 'px-2 py-0.5 rounded-full bg-[#FF9F0A]/20 text-[#FF9F0A] text-[10px] font-medium'" :text="acct.lastSyncStatus" />
+          <template :for="acct in selectedMemberAccounts()">
+            <div class="flex flex-wrap gap-3 items-center justify-between p-3.5 rounded-2xl dash-well">
+              <div class="flex flex-col gap-0.5 min-w-0">
+                <div class="flex flex-wrap gap-2 items-center">
+                  <span class="font-semibold text-sm text-white" :text="acct.label"></span>
+                  <span class="px-2 py-0.5 font-mono text-[10px] text-white/80 uppercase bg-white/10 rounded-full" :text="acct.provider"></span>
+                  <span class="px-2 py-0.5 font-mono text-[#64D2FF] text-[10px] bg-[#0A84FF]/15 rounded-full" :text="acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'"></span>
+                  <span :class="acct.lastSyncStatus === 'ok' ? 'px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] text-[10px] font-medium' : acct.lastSyncStatus === 'error' ? 'px-2 py-0.5 rounded-full bg-[#FF453A]/20 text-[#FF453A] text-[10px] font-medium' : 'px-2 py-0.5 rounded-full bg-[#FF9F0A]/20 text-[#FF9F0A] text-[10px] font-medium'" :text="acct.lastSyncStatus"></span>
+                </div>
+                <span class="font-mono text-[11px] text-white/55">
+                  <span :if="acct.secretHint" :text="`Key ${acct.secretHint} · `"></span>
+                  <span :text="acct.lastSyncedAt ? `Last sync ${acct.lastSyncedAt}` : 'Awaiting first sync'"></span>
+                </span>
+                <span :if="acct.lastError" class="text-[#FF453A] text-[11px]" :text="acct.lastError"></span>
               </div>
-              <span class="font-mono text-[11px] text-white/55">
-                <span :if="acct.secretHint" :text="`Key ${acct.secretHint} · `" />
-                <span :text="acct.lastSyncedAt ? `Last sync ${acct.lastSyncedAt}` : 'Awaiting first sync'" />
-              </span>
-              <span :if="acct.lastError" class="text-[#FF453A] text-[11px]" :text="acct.lastError" />
+
+              <div class="flex flex-wrap gap-1.5 items-center">
+                <button type="button" @click="testAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">Test</button>
+                <button type="button" @click="syncAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-[#0A84FF]/70 hover:bg-[#0A84FF] rounded-xl">Sync</button>
+                <button type="button" @click="rotateAccountToken(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">CLI Command</button>
+                <button type="button" @click="disconnectAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Disconnect</button>
+              </div>
             </div>
-
-            <div class="flex flex-wrap gap-1.5 items-center">
-              <button type="button" @click="testAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">Test</button>
-              <button type="button" @click="syncAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-[#0A84FF]/70 hover:bg-[#0A84FF] rounded-xl">Sync</button>
-              <button type="button" @click="rotateAccountToken(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">CLI Command</button>
-              <button type="button" @click="disconnectAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Disconnect</button>
-            </div>
-          </div>
-        </template>
-      </div>
-    </section>
-
-    {{-- Existing Wallboard, Apple TV Pairing & Webhook Settings --}}
-    <div class="grid gap-4 grid-cols-1 md:grid-cols-2">
-      <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
-        <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Board theme &amp; rotation</h2>
-        <p class="text-xs text-zinc-400">Matches Spatie Laravel Dashboard theme modes (<code class="font-mono text-zinc-200">auto</code> uses NOAA sunrise and sunset coordinates).</p>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Active Board</span>
-          <select x-model="selectedBoard" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
-            @foreach(boards as b)
-              <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
-            @endforeach
-          </select>
-        </label>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Theme Mode</span>
-          <select x-model="themeMode" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
-            <option value="auto">Auto (Solar Sunrise / Sunset)</option>
-            <option value="dark">Dark (Always Obsidian)</option>
-            <option value="light">Light (Always Studio)</option>
-            <option value="device">Device (Follow OS)</option>
-          </select>
-        </label>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Auto-Rotate Interval (seconds, 0 = off)</span>
-          <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Save board settings</button>
+          </template>
+        </div>
       </section>
 
-      <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
-        <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Pair Apple TV (tvOS)</h2>
-        <p class="text-xs text-zinc-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
-        <input x-model.trim="tvCode" placeholder="ABCD12" class="px-3 py-2.5 font-mono text-center text-white text-xl tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
-        <button type="button" @click="confirmTv()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-emerald-500 hover:bg-emerald-400 rounded-xl transition active:scale-[0.98]">Confirm pairing code</button>
-      </section>
+      {{-- Existing Wallboard, Apple TV Pairing & Webhook Settings --}}
+      <div class="grid gap-4 grid-cols-1 md:grid-cols-2">
+        <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
+          <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Board theme &amp; rotation</h2>
+          <p class="text-xs text-zinc-400">Matches Spatie Laravel Dashboard theme modes (<code class="font-mono text-zinc-200">auto</code> uses NOAA sunrise and sunset coordinates).</p>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Active Board</span>
+            <select x-model="selectedBoard" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
+              @foreach(boards as b)
+                <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
+              @endforeach
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Theme Mode</span>
+            <select x-model="themeMode" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
+              <option value="auto">Auto (Solar Sunrise / Sunset)</option>
+              <option value="dark">Dark (Always Obsidian)</option>
+              <option value="light">Light (Always Studio)</option>
+              <option value="device">Device (Follow OS)</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Auto-Rotate Interval (seconds, 0 = off)</span>
+            <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Save board settings</button>
+        </section>
 
-      <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
-        <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Encrypted integrations</h2>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Provider</span>
-          <select x-model="provider" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
-            <option value="github">GitHub API Token</option>
-            <option value="calendar">Calendar ICS / CalDAV URL</option>
-            <option value="music">Spotify / Last.fm Token</option>
-            <option value="webhook">Inbound Webhook Bearer Token</option>
-          </select>
-        </label>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Label</span>
-          <input x-model.trim="providerLabel" placeholder="GitHub Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-          <span>Secret (AES-256-GCM at rest)</span>
-          <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        </label>
-        <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Encrypt &amp; save</button>
-      </section>
+        <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
+          <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Pair Apple TV (tvOS)</h2>
+          <p class="text-xs text-zinc-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
+          <input x-model.trim="tvCode" placeholder="ABCD12" class="px-3 py-2.5 font-mono text-center text-white text-xl tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
+          <button type="button" @click="confirmTv()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-emerald-500 hover:bg-emerald-400 rounded-xl transition active:scale-[0.98]">Confirm pairing code</button>
+        </section>
 
-      <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
-        <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Webhook live push (<code class="font-mono text-sm text-zinc-300">curl</code>)</h2>
-        <p class="text-xs text-zinc-400">Push a live KPI or deployment event to any tile. Web, macOS AppKit, iOS, and Apple TV update over SSE.</p>
-        <pre class="overflow-x-auto p-3 break-words font-mono text-[11px] text-zinc-200 whitespace-pre-wrap bg-black/50 border border-white/10 rounded-xl">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
+        <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
+          <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Encrypted integrations</h2>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Provider</span>
+            <select x-model="provider" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
+              <option value="github">GitHub API Token</option>
+              <option value="calendar">Calendar ICS / CalDAV URL</option>
+              <option value="music">Spotify / Last.fm Token</option>
+              <option value="webhook">Inbound Webhook Bearer Token</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Label</span>
+            <input x-model.trim="providerLabel" placeholder="GitHub Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Secret (AES-256-GCM at rest)</span>
+            <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
+          <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Encrypt &amp; save</button>
+        </section>
+
+        <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
+          <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Webhook live push (<code class="font-mono text-sm text-zinc-300">curl</code>)</h2>
+          <p class="text-xs text-zinc-400">Push a live KPI or deployment event to any tile. Web, macOS AppKit, iOS, and Apple TV update over SSE.</p>
+          <pre class="overflow-x-auto p-3 break-words font-mono text-[11px] text-zinc-200 whitespace-pre-wrap bg-black/50 border border-white/10 rounded-xl">curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
   -H 'Content-Type: application/json' \
   -d '{"board":"studio","data":{"label":"Edge","value":"54.1k","delta":"+18%"}}'</pre>
-        <p class="text-xs text-zinc-500">{{ definitions.length }} tile types registered. Scaffold new ones with <code class="font-mono text-zinc-300 whitespace-nowrap">bun run make:tile MyMetric</code>.</p>
-      </section>
+          <p class="text-xs text-zinc-500">{{ definitions.length }} tile types registered. Scaffold new ones with <code class="font-mono text-zinc-300 whitespace-nowrap">bun run make:tile MyMetric</code>.</p>
+        </section>
+      </div>
     </div>
   </main>
 </body>
