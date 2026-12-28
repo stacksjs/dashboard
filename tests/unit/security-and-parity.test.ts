@@ -109,5 +109,65 @@ describe('Desktop Agent Route Parity & Optional DASHBOARD_API_TOKEN Auth', () =>
       }),
     }), db, opts)
     expect(ingestRes.status).toBe(200)
+
+    // HttpOnly session unlock & lock flow (/api/auth/session)
+    const preStatus = await (await handleDashboardApiRequest(new Request('http://localhost/api/auth/session'), db, opts)).json() as { authRequired: boolean; authenticated: boolean }
+    expect(preStatus).toEqual({ authRequired: true, authenticated: false })
+
+    const badLogin = await handleDashboardApiRequest(new Request('http://localhost/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'wrong-token' }),
+    }), db, opts)
+    expect(badLogin.status).toBe(401)
+
+    const okLogin = await handleDashboardApiRequest(new Request('http://localhost/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: adminToken }),
+    }), db, opts)
+    expect(okLogin.status).toBe(200)
+    const setCookie = okLogin.headers.get('set-cookie') || ''
+    expect(setCookie).toContain('dashboard_api_token=')
+    expect(setCookie).toContain('HttpOnly')
+    expect(setCookie).toContain('SameSite=Lax')
+
+    const cookiePair = setCookie.split(';')[0]!
+    const unlockedCheck = await (await handleDashboardApiRequest(new Request('http://localhost/api/auth/session', {
+      headers: { Cookie: cookiePair },
+    }), db, opts)).json() as { authRequired: boolean; authenticated: boolean }
+    expect(unlockedCheck).toEqual({ authRequired: true, authenticated: true })
+
+    // Board delete protects default 'studio' board (400), deletes custom board (200), 404 on repeat
+    const delStudio = await handleDashboardApiRequest(new Request('http://localhost/api/boards/studio', {
+      method: 'DELETE',
+      headers: { Cookie: cookiePair },
+    }), db, opts)
+    expect(delStudio.status).toBe(400)
+
+    const createCustom = await handleDashboardApiRequest(new Request('http://localhost/api/boards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Cookie': cookiePair },
+      body: JSON.stringify({ slug: 'qa-board', name: 'QA Board' }),
+    }), db, opts)
+    expect(createCustom.status).toBe(201)
+
+    const delCustom = await handleDashboardApiRequest(new Request('http://localhost/api/boards/qa-board', {
+      method: 'DELETE',
+      headers: { Cookie: cookiePair },
+    }), db, opts)
+    expect(delCustom.status).toBe(200)
+
+    const delCustomAgain = await handleDashboardApiRequest(new Request('http://localhost/api/boards/qa-board', {
+      method: 'DELETE',
+      headers: { Cookie: cookiePair },
+    }), db, opts)
+    expect(delCustomAgain.status).toBe(404)
+
+    const logoutRes = await handleDashboardApiRequest(new Request('http://localhost/api/auth/session', {
+      method: 'DELETE',
+    }), db, opts)
+    expect(logoutRes.status).toBe(200)
+    expect(logoutRes.headers.get('set-cookie') || '').toContain('Max-Age=0')
   })
 })

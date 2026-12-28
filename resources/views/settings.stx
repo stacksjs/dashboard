@@ -53,6 +53,24 @@ interface SavedIntegrationItem {
   lastError: string | null
 }
 
+interface BoardSummaryItem {
+  id: number
+  slug: string
+  name: string
+  columns: number
+  rows: number
+  isDefault: boolean
+}
+
+const authRequired = state(false)
+const authenticated = state(true)
+const adminTokenInput = state('')
+
+const boardList = state<BoardSummaryItem[]>({{ boards }})
+const newBoardName = state('')
+const newBoardCols = state(5)
+const newBoardRows = state(4)
+
 const selectedBoard = state('studio')
 const themeMode = state<'auto' | 'dark' | 'light' | 'device'>('auto')
 const rotationSec = state(0)
@@ -109,13 +127,67 @@ function setStatus(msg: string, isErr = false): void {
   noticeError.set(isErr)
 }
 
+async function checkSession(): Promise<void> {
+  try {
+    const res = await dashboardApiFetch('/api/auth/session')
+    if (res.ok) {
+      const s = await res.json() as { authRequired?: boolean; authenticated?: boolean }
+      authRequired.set(Boolean(s.authRequired))
+      authenticated.set(s.authenticated !== false)
+    }
+  }
+  catch {}
+}
+
+async function unlockAdminSession(): Promise<void> {
+  setStatus('')
+  const token = adminTokenInput().trim()
+  if (!token) {
+    setStatus('Enter your DASHBOARD_API_TOKEN to unlock admin actions.', true)
+    return
+  }
+  const res = await dashboardApiFetch('/api/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok) {
+    setStatus(data.error || 'Invalid DASHBOARD_API_TOKEN.', true)
+    return
+  }
+  adminTokenInput.set('')
+  authenticated.set(true)
+  await loadTeamAndAccounts()
+  setStatus('Studio admin session unlocked (HttpOnly cookie).')
+}
+
+async function lockAdminSession(): Promise<void> {
+  await dashboardApiFetch('/api/auth/session', { method: 'DELETE' })
+  authenticated.set(!authRequired())
+  teamMembers.set([])
+  aiAccounts.set([])
+  savedIntegrations.set([])
+  setStatus('Studio admin session locked.')
+}
+
 async function loadTeamAndAccounts(): Promise<void> {
   try {
-    const [mRes, aRes, iRes] = await Promise.all([
+    const [bRes, mRes, aRes, iRes] = await Promise.all([
+      dashboardApiFetch('/api/boards'),
       dashboardApiFetch('/api/team-members'),
       dashboardApiFetch('/api/ai-accounts'),
       dashboardApiFetch('/api/integrations'),
     ])
+    if (bRes.ok) {
+      const bData = await bRes.json() as { boards: BoardSummaryItem[] }
+      boardList.set(bData.boards ?? [])
+    }
+    if (mRes.status === 401 || aRes.status === 401 || iRes.status === 401) {
+      authRequired.set(true)
+      authenticated.set(false)
+      return
+    }
     if (mRes.ok) {
       const mData = await mRes.json() as { members: TeamMemberItem[] }
       teamMembers.set(mData.members ?? [])
@@ -133,6 +205,46 @@ async function loadTeamAndAccounts(): Promise<void> {
     }
   }
   catch {}
+}
+
+async function createNewBoard(): Promise<void> {
+  setStatus('')
+  const name = newBoardName().trim()
+  if (!name) {
+    setStatus('Enter a board name first.', true)
+    return
+  }
+  const res = await dashboardApiFetch('/api/boards', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      columns: Math.max(1, Math.min(12, Number(newBoardCols()) || 5)),
+      rows: Math.max(1, Math.min(12, Number(newBoardRows()) || 4)),
+    }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; board?: BoardSummaryItem; error?: string }
+  if (!res.ok) {
+    setStatus(data.error || 'Could not create board.', true)
+    return
+  }
+  newBoardName.set('')
+  await loadTeamAndAccounts()
+  if (data.board?.slug) selectedBoard.set(data.board.slug)
+  setStatus(`Created board "${data.board?.name ?? name}".`)
+}
+
+async function removeBoard(slug: string): Promise<void> {
+  setStatus('')
+  const res = await dashboardApiFetch(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok) {
+    setStatus(data.error || 'Could not delete board.', true)
+    return
+  }
+  if (selectedBoard() === slug) selectedBoard.set('studio')
+  await loadTeamAndAccounts()
+  setStatus(`Deleted board "${slug}".`)
 }
 
 async function addTeamMember(): Promise<void> {
@@ -348,7 +460,7 @@ async function confirmTv(): Promise<void> {
 }
 
 onMount(() => {
-  void loadTeamAndAccounts()
+  void checkSession().then(() => loadTeamAndAccounts())
 })
 </script>
 
@@ -375,10 +487,24 @@ onMount(() => {
         <span class="text-white/30">/</span>
         <h1 class="font-semibold text-sm text-white tracking-tight">Settings &amp; AI Accounts</h1>
       </div>
-      <span :if="notice()" :class="noticeError() ? 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#FF453A]' : 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#30D158]'" :text="notice()"></span>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button :if="authRequired() && authenticated()" type="button" @click="lockAdminSession()" class="px-3.5 py-1 font-medium text-white/80 text-xs hover:text-white rounded-full transition apple-glass-pill">Lock Session</button>
+        <span :if="notice()" :class="noticeError() ? 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#FF453A]' : 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#30D158]'" :text="notice()"></span>
+      </div>
     </header>
 
     <div class="flex flex-col gap-5 mx-auto p-5 max-w-6xl">
+      {{-- Optional LAN/Remote Admin Unlock Card (shown only when DASHBOARD_API_TOKEN is enabled) --}}
+      <section :if="authRequired() && !authenticated()" class="flex flex-wrap gap-3 items-center justify-between p-5 bg-[#FF9F0A]/15 border border-[#FF9F0A]/40 rounded-3xl">
+        <div class="flex flex-col gap-0.5">
+          <h2 class="font-semibold text-sm text-white">Studio Admin Access Locked</h2>
+          <p class="text-white/75 text-xs">This server enforces <code class="font-mono text-white">DASHBOARD_API_TOKEN</code>. Enter the token to unlock settings via an <code class="font-mono text-white">HttpOnly</code> session cookie.</p>
+        </div>
+        <div class="flex flex-wrap gap-2 items-center">
+          <input x-model.trim="adminTokenInput" type="password" placeholder="DASHBOARD_API_TOKEN" class="px-3 py-2 text-sm text-white bg-black/50 border border-white/20 rounded-xl" />
+          <button type="button" @click="unlockAdminSession()" class="px-4 py-2 font-semibold text-black text-xs bg-[#FF9F0A] hover:bg-[#FF9F0A]/90 rounded-xl transition">Unlock Admin</button>
+        </div>
+      </section>
       {{-- Priority 1: Team Members & AI Account Connections --}}
       <section class="flex flex-col gap-5 p-6 rounded-3xl dash-tile">
         <div class="flex flex-wrap gap-3 items-start justify-between">
@@ -558,9 +684,9 @@ onMount(() => {
           <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
             <span>Active Board</span>
             <select x-model="selectedBoard" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
-              @foreach(boards as b)
-                <option value="{{ b.slug }}">{{ b.name }} ({{ b.columns }}×{{ b.rows }})</option>
-              @endforeach
+              <template :for="b in boardList()">
+                <option :value="b.slug" :text="`${b.name} (${b.columns}×${b.rows})`"></option>
+              </template>
             </select>
           </label>
           <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
@@ -577,6 +703,26 @@ onMount(() => {
             <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
           <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Save board settings</button>
+
+          <div class="flex flex-col gap-2 pt-3 border-t border-white/10">
+            <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Manage Boards</span>
+            <div class="flex flex-wrap gap-2 items-center">
+              <input x-model.trim="newBoardName" placeholder="New board name (e.g. Growth)" class="flex-1 px-3 py-1.5 min-w-[160px] text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
+              <input x-model.number="newBoardCols" type="number" min="1" max="12" aria-label="Columns" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
+              <span class="text-white/45 text-xs">×</span>
+              <input x-model.number="newBoardRows" type="number" min="1" max="12" aria-label="Rows" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
+              <button type="button" @click="createNewBoard()" class="px-3 py-1.5 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl">Create</button>
+            </div>
+            <template :for="b in boardList()">
+              <div class="flex gap-2 items-center justify-between px-3 py-1.5 rounded-xl dash-well">
+                <a :href="`/?board=${b.slug}`" class="font-medium text-white text-xs hover:text-[#64D2FF] transition" :text="`${b.name} (${b.columns}×${b.rows})`"></a>
+                <div class="flex gap-2 items-center">
+                  <span :if="b.isDefault" class="px-2 py-0.5 text-[10px] text-white/60 bg-white/10 rounded-full">Default</span>
+                  <button :if="!b.isDefault" type="button" @click="removeBoard(b.slug)" class="px-2 py-0.5 font-medium text-[#FF453A] text-[10px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-lg">Delete</button>
+                </div>
+              </div>
+            </template>
+          </div>
         </section>
 
         <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
