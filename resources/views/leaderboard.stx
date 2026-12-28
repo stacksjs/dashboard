@@ -1,0 +1,324 @@
+<script server>
+import { buildAiLeaderboard, openDashboardDb, seedDashboardDatabase } from '~/app/Dashboard/Database'
+
+const db = openDashboardDb()
+seedDashboardDatabase(db)
+const initialBoard = buildAiLeaderboard(db, { window: '24h' })
+const pageTitle = 'Team AI Leaderboard — Stacks Dashboard'
+</script>
+
+<script client>
+interface ProviderMixEntry {
+  provider: string
+  name: string
+  tokens: string
+  tokensRaw: number
+  pct: number
+  color: string
+}
+
+interface ProviderSummary {
+  provider: string
+  name: string
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  share: number
+  color: string
+  connectedCount: number
+}
+
+interface LeaderboardMember {
+  rank: number
+  id: number
+  slug: string
+  name: string
+  githubHandle: string
+  avatar: string
+  role: string
+  color: string
+  active: boolean
+  connectedProviders: string[]
+  tokens: string
+  tokensRaw: number
+  cost: string
+  costUsd: number
+  tokens24h: string
+  cost24h: string
+  tokens7d: string
+  cost7d: string
+  tokens30d: string
+  cost30d: string
+  pct: number
+  lastSyncedAt: string | null
+  model: string
+  providerMix: ProviderMixEntry[]
+}
+
+interface LeaderboardState {
+  activeWindow: '24h' | '7d' | '30d'
+  hasConnectedAccounts: boolean
+  connectedAccountsCount: number
+  totalTokens: string
+  totalCost: string
+  delta: string
+  windows: {
+    '24h': { totalTokens: string; totalCost: string }
+    '7d': { totalTokens: string; totalCost: string }
+    '30d': { totalTokens: string; totalCost: string }
+  }
+  providers: ProviderSummary[]
+  members: LeaderboardMember[]
+  updatedAt: string
+}
+
+const activeWindow = state<'24h' | '7d' | '30d'>('24h')
+const leaderboard = state<LeaderboardState>({
+  activeWindow: '24h',
+  hasConnectedAccounts: false,
+  connectedAccountsCount: 0,
+  totalTokens: '0',
+  totalCost: '$0.00',
+  delta: 'Unlinked',
+  windows: {
+    '24h': { totalTokens: '0', totalCost: '$0.00' },
+    '7d': { totalTokens: '0', totalCost: '$0.00' },
+    '30d': { totalTokens: '0', totalCost: '$0.00' },
+  },
+  providers: [
+    { provider: 'claude', name: 'Claude', tokens: '0', tokensRaw: 0, cost: '$0.00', costUsd: 0, share: 0, color: '#0A84FF', connectedCount: 0 },
+    { provider: 'gemini', name: 'Gemini', tokens: '0', tokensRaw: 0, cost: '$0.00', costUsd: 0, share: 0, color: '#30D158', connectedCount: 0 },
+    { provider: 'codex', name: 'Codex', tokens: '0', tokensRaw: 0, cost: '$0.00', costUsd: 0, share: 0, color: '#FF9F0A', connectedCount: 0 },
+  ],
+  members: [],
+  updatedAt: '',
+})
+const syncing = state(false)
+const streamState = state('Live SSE')
+const notice = state('')
+
+const activeMemberCount = derived(() => leaderboard().members.filter(m => m.active).length)
+
+function formatRelative(iso: string | null): string {
+  if (!iso) return 'Not synced yet'
+  const diffMin = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  if (diffMin < 1) return 'Just now'
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.round(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return `${Math.round(diffHr / 24)}d ago`
+}
+
+async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Promise<void> {
+  activeWindow.set(win)
+  try {
+    const res = await fetch(`/api/ai-leaderboard?window=${win}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json() as LeaderboardState
+    leaderboard.set(data)
+  }
+  catch {}
+}
+
+async function syncAllNow(): Promise<void> {
+  syncing.set(true)
+  notice.set('')
+  try {
+    const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
+    const data = await res.json() as { ok?: boolean; synced?: number; failed?: number; error?: string }
+    if (res.ok) {
+      notice.set(`Synced ${data.synced ?? 0} cloud account(s)${data.failed ? ` (${data.failed} failed)` : ''}.`)
+      await loadLeaderboard(activeWindow())
+    }
+    else {
+      notice.set(data.error || 'Sync failed.')
+    }
+  }
+  catch {
+    notice.set('Could not reach Dashboard API.')
+  }
+  finally {
+    syncing.set(false)
+  }
+}
+
+onMount(() => {
+  void loadLeaderboard('24h')
+  const es = new EventSource('/api/boards/studio/stream')
+  es.onopen = () => streamState.set('Live SSE')
+  es.addEventListener('leaderboard.updated', () => {
+    void loadLeaderboard(activeWindow())
+  })
+  es.addEventListener('tile.updated', (ev: MessageEvent) => {
+    try {
+      const parsed = JSON.parse(String(ev.data)) as { tileKey?: string }
+      if (parsed.tileKey === 'ai-tokens') void loadLeaderboard(activeWindow())
+    }
+    catch {}
+  })
+  es.onerror = () => streamState.set('Reconnecting...')
+  return () => es.close()
+})
+</script>
+
+<!DOCTYPE html>
+<html lang="en" class="dark" data-color-mode="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ pageTitle }}</title>
+  <link rel="stylesheet" href="/assets/styles/dashboard.css" />
+</head>
+<body class="relative min-h-[100dvh] text-white bg-[#0b0d14]">
+  <div class="apple-backdrop-wrap" aria-hidden="true">
+    <img src="/assets/media/apple-sonoma-horizon.jpg" alt="" class="apple-backdrop-media" />
+    <div class="apple-backdrop-scrim"></div>
+  </div>
+
+  <header class="flex relative z-10 flex-wrap gap-3 items-center justify-between pb-2 pt-4 px-6">
+    <div class="flex gap-3 items-center px-4 py-1.5 rounded-full apple-glass-pill">
+      <a href="/" class="font-medium text-white/75 text-xs hover:text-white transition">← Wallboard</a>
+      <span class="text-white/30">/</span>
+      <h1 class="font-semibold text-sm text-white tracking-tight">Team AI Leaderboard</h1>
+    </div>
+
+    <div class="flex flex-wrap gap-2 items-center px-2.5 py-1.5 rounded-full apple-glass-pill">
+      <span class="px-2.5 py-1 font-medium text-[#30D158] text-[11px] bg-[#30D158]/20 border border-[#30D158]/30 rounded-full" :text="streamState()" />
+      <button type="button" @click="loadLeaderboard('24h')" :class="activeWindow() === '24h' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">24h</button>
+      <button type="button" @click="loadLeaderboard('7d')" :class="activeWindow() === '7d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">7d</button>
+      <button type="button" @click="loadLeaderboard('30d')" :class="activeWindow() === '30d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">30d</button>
+      <button type="button" @click="syncAllNow()" :disabled="syncing()" class="px-3 py-1 font-medium text-white text-xs bg-[#0A84FF]/85 hover:bg-[#0A84FF] rounded-full transition">
+        <span :text="syncing() ? 'Syncing...' : 'Sync Cloud APIs'" />
+      </button>
+      <a href="/settings" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">Connect Accounts</a>
+    </div>
+  </header>
+
+  <main class="flex relative z-10 flex-col gap-5 mx-auto p-6 max-w-6xl">
+    <p :if="notice()" class="px-4 py-2 text-[#30D158] text-xs rounded-2xl apple-glass-pill" :text="notice()" />
+
+    <section class="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">
+        <span class="font-medium text-[11px] text-white/55 tracking-wider uppercase">Team Tokens ({{ initialBoard.activeWindow }})</span>
+        <span class="font-semibold tabular-nums text-3xl text-white tracking-tight" :text="leaderboard().totalTokens" />
+        <span class="font-mono text-[#30D158] text-xs" :text="leaderboard().delta" />
+      </div>
+      <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">
+        <span class="font-medium text-[11px] text-white/55 tracking-wider uppercase">Estimated Spend</span>
+        <span class="font-semibold tabular-nums text-3xl text-white tracking-tight" :text="leaderboard().totalCost" />
+        <span class="font-mono text-white/55 text-xs">30d: <span :text="leaderboard().windows['30d'].totalCost" /></span>
+      </div>
+      <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">
+        <span class="font-medium text-[11px] text-white/55 tracking-wider uppercase">Active Members</span>
+        <span class="font-semibold tabular-nums text-3xl text-white tracking-tight" :text="String(activeMemberCount())" />
+        <span class="text-white/55 text-xs"><span :text="String(leaderboard().members.length)" /> tracked engineers</span>
+      </div>
+      <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">
+        <span class="font-medium text-[11px] text-white/55 tracking-wider uppercase">Connected Accounts</span>
+        <span class="font-semibold tabular-nums text-3xl text-white tracking-tight" :text="String(leaderboard().connectedAccountsCount)" />
+        <span class="text-white/55 text-xs">Claude · Gemini · Codex</span>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3 p-5 rounded-3xl dash-tile">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-sm text-white">Provider Mix</h2>
+        <span class="font-mono text-white/55 text-xs">24h <span :text="leaderboard().windows['24h'].totalTokens" /> · 7d <span :text="leaderboard().windows['7d'].totalTokens" /> · 30d <span :text="leaderboard().windows['30d'].totalTokens" /></span>
+      </div>
+      <div class="flex overflow-hidden gap-1 h-2.5 bg-white/10 rounded-full">
+        <template :for="prov in leaderboard().providers">
+          <div :if="prov.share > 0" :style="`width: ${prov.share}%; background-color: ${prov.color};`" class="h-full rounded-full transition-all" />
+        </template>
+      </div>
+      <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
+        <template :for="prov in leaderboard().providers">
+          <div class="flex items-center justify-between px-4 py-3 rounded-2xl dash-well">
+            <div class="flex gap-2.5 items-center">
+              <span :style="`background-color: ${prov.color};`" class="h-2.5 w-2.5 rounded-full" />
+              <div class="flex flex-col">
+                <span class="font-semibold text-sm text-white" :text="prov.name" />
+                <span class="text-[11px] text-white/55"><span :text="String(prov.connectedCount)" /> connected</span>
+              </div>
+            </div>
+            <div class="flex flex-col items-end">
+              <span class="font-mono font-semibold tabular-nums text-sm text-white" :text="prov.tokens" />
+              <span class="font-mono tabular-nums text-[11px] text-white/60"><span :text="prov.cost" /> · <span :text="`${prov.share}%`" /></span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section :if="!leaderboard().hasConnectedAccounts" class="flex flex-col gap-4 items-center justify-center p-10 text-center rounded-3xl dash-tile">
+      <h2 class="font-semibold text-white text-xl">Connect your team's AI accounts</h2>
+      <p class="max-w-lg text-sm text-white/65">
+        Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini via Cloud Admin API keys or local CLI push sync. Only aggregate token and session counts are collected — prompts are never read.
+      </p>
+      <a href="/settings" class="px-5 py-2.5 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-full transition">Open AI Account Settings →</a>
+    </section>
+
+    <section class="flex flex-col gap-3">
+      <h2 class="px-1 font-semibold text-white/70 text-xs tracking-wider uppercase">Ranked Standings</h2>
+      <template :for="member in leaderboard().members">
+        <article class="flex flex-col gap-3 p-5 rounded-3xl dash-tile">
+          <div class="flex flex-wrap gap-4 items-center justify-between">
+            <div class="flex gap-3.5 items-center min-w-0">
+              <div :class="member.rank === 1 ? 'w-9 h-9 rounded-2xl bg-[#FFD60A]/25 border border-[#FFD60A]/50 text-[#FFD60A] flex items-center justify-center font-mono font-bold text-sm shrink-0' : 'w-9 h-9 rounded-2xl bg-white/10 border border-white/15 text-white/80 flex items-center justify-center font-mono font-bold text-sm shrink-0'">
+                <span :text="`#${member.rank}`" />
+              </div>
+              <img :if="member.avatar" :src="member.avatar" :alt="member.name" class="object-cover shrink-0 h-11 w-11 border border-white/25 rounded-full" />
+              <div class="flex flex-col min-w-0">
+                <div class="flex gap-2 items-center">
+                  <span class="font-semibold text-base text-white truncate" :text="member.name" />
+                  <span :if="member.githubHandle" class="font-mono text-white/55 text-xs" :text="`@${member.githubHandle}`" />
+                  <span :if="member.active" class="px-2 py-0.5 font-medium text-[#30D158] text-[10px] bg-[#30D158]/20 border border-[#30D158]/30 rounded-full">Active</span>
+                </div>
+                <span class="text-white/55 text-xs"><span :text="member.role" /> · <span :text="member.model" /> · <span :text="formatRelative(member.lastSyncedAt)" /></span>
+              </div>
+            </div>
+
+            <div class="grid gap-4 grid-cols-3 text-right">
+              <div class="flex flex-col">
+                <span class="text-[10px] text-white/45 uppercase">24h</span>
+                <span class="font-mono font-semibold tabular-nums text-sm text-white" :text="member.tokens24h" />
+                <span class="font-mono tabular-nums text-[11px] text-white/60" :text="member.cost24h" />
+              </div>
+              <div class="flex flex-col">
+                <span class="text-[10px] text-white/45 uppercase">7d</span>
+                <span class="font-mono font-semibold tabular-nums text-sm text-white" :text="member.tokens7d" />
+                <span class="font-mono tabular-nums text-[11px] text-white/60" :text="member.cost7d" />
+              </div>
+              <div class="flex flex-col">
+                <span class="text-[10px] text-white/45 uppercase">30d</span>
+                <span class="font-mono font-semibold tabular-nums text-sm text-white" :text="member.tokens30d" />
+                <span class="font-mono tabular-nums text-[11px] text-white/60" :text="member.cost30d" />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex overflow-hidden gap-0.5 h-2 bg-white/10 rounded-full">
+              <template :for="seg in member.providerMix">
+                <div :if="seg.pct > 0" :style="`width: ${seg.pct}%; background-color: ${seg.color};`" class="h-full rounded-full" />
+              </template>
+            </div>
+            <div class="flex flex-wrap gap-3 items-center justify-between text-[11px] text-white/60">
+              <div class="flex flex-wrap gap-3 items-center">
+                <template :for="seg in member.providerMix">
+                  <span class="flex gap-1.5 items-center font-mono">
+                    <span :style="`background-color: ${seg.color};`" class="h-2 w-2 rounded-full" />
+                    <span :text="seg.name" />
+                    <span class="text-white" :text="seg.tokens" />
+                  </span>
+                </template>
+              </div>
+              <span class="font-mono text-white/45"><span :text="`${member.pct}%`" /> of leader</span>
+            </div>
+          </div>
+        </article>
+      </template>
+    </section>
+  </main>
+</body>
+</html>

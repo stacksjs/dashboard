@@ -1,56 +1,153 @@
-{{-- AiTokenUsageTile: Compact Apple Screen Time-inspired AI token usage with team avatars & model mix bar. --}}
+{{-- AiTokenUsageTile: Live multi-member, multi-provider AI Leaderboard tile with SSE updates & unlinked state. --}}
 <script server>
 const data = $props.data ?? {}
-const totalTokens = data.totalTokens ?? '14.8M'
-const totalCost = data.totalCost ?? '$42.60'
-const delta = data.delta ?? '+18.4%'
-const members = Array.isArray(data.members) ? data.members.slice(0, 3) : []
-const models = Array.isArray(data.models) ? data.models : [
-  { name: 'Claude', share: 46, tokens: '6.8M', color: '#0A84FF' },
-  { name: 'Gemini', share: 36, tokens: '5.4M', color: '#30D158' },
-  { name: 'Codex', share: 18, tokens: '2.6M', color: '#FF9F0A' },
-]
+const initialHasAccounts = Boolean(data.hasConnectedAccounts)
+const initialTotalTokens = String(data.totalTokens ?? '0')
+const initialTotalCost = String(data.totalCost ?? '$0.00')
+const initialDelta = String(data.delta ?? (initialHasAccounts ? 'Live' : 'Unlinked'))
+const initialWindows = data.windows ?? {}
+const initialTokens7d = String(initialWindows['7d']?.totalTokens ?? '0')
+const initialTokens30d = String(initialWindows['30d']?.totalTokens ?? '0')
+const initialMembers = Array.isArray(data.members) ? data.members.slice(0, 3) : []
+const initialModels = Array.isArray(data.models) && data.models.length > 0
+  ? data.models
+  : [
+      { provider: 'claude', name: 'Claude', share: 0, tokens: '0', color: '#0A84FF', connectedCount: 0 },
+      { provider: 'gemini', name: 'Gemini', share: 0, tokens: '0', color: '#30D158', connectedCount: 0 },
+      { provider: 'codex', name: 'Codex', share: 0, tokens: '0', color: '#FF9F0A', connectedCount: 0 },
+    ]
 </script>
 
-<View class="flex-1 flex flex-col justify-between gap-2">
-  <View class="flex flex-row items-center justify-between gap-2">
-    <View class="flex flex-row items-baseline gap-2">
-      <Text class="text-2xl tvos:text-4xl font-semibold tabular-nums tracking-[-0.03em] text-white">{{ totalTokens }}</Text>
-      <Text class="text-xs tvos:text-base font-medium tabular-nums text-white/60">{{ totalCost }}</Text>
+<script client>
+interface TileProviderMix {
+  provider: string
+  name: string
+  tokens: string
+  pct: number
+  color: string
+}
+
+interface TileMember {
+  rank: number
+  name: string
+  avatar?: string
+  tokens: string
+  tokens24h?: string
+  cost: string
+  cost24h?: string
+  active?: boolean
+  providerMix?: TileProviderMix[]
+}
+
+interface TileProvider {
+  provider: string
+  name: string
+  share: number
+  tokens: string
+  color: string
+}
+
+const hasConnectedAccounts = state<boolean>({{ initialHasAccounts }})
+const totalTokens = state<string>({{ initialTotalTokens }})
+const totalCost = state<string>({{ initialTotalCost }})
+const delta = state<string>({{ initialDelta }})
+const tokens7d = state<string>({{ initialTokens7d }})
+const tokens30d = state<string>({{ initialTokens30d }})
+const members = state<TileMember[]>({{ initialMembers }})
+const models = state<TileProvider[]>({{ initialModels }})
+
+const hasAnyShare = derived(() => models().some(m => Number(m.share) > 0))
+
+function applyLeaderboardPayload(payload: Record<string, any>): void {
+  if (!payload || typeof payload !== 'object') return
+  hasConnectedAccounts.set(Boolean(payload.hasConnectedAccounts))
+  if (payload.totalTokens !== undefined) totalTokens.set(String(payload.totalTokens))
+  if (payload.totalCost !== undefined) totalCost.set(String(payload.totalCost))
+  if (payload.delta !== undefined) delta.set(String(payload.delta))
+  if (payload.windows?.['7d']?.totalTokens !== undefined) tokens7d.set(String(payload.windows['7d'].totalTokens))
+  if (payload.windows?.['30d']?.totalTokens !== undefined) tokens30d.set(String(payload.windows['30d'].totalTokens))
+  if (Array.isArray(payload.members)) members.set(payload.members.slice(0, 3))
+  if (Array.isArray(payload.models) && payload.models.length > 0) models.set(payload.models)
+}
+
+async function fetchLatestLeaderboard(): Promise<void> {
+  try {
+    const res = await fetch('/api/ai-leaderboard?window=24h', { cache: 'no-store' })
+    if (!res.ok) return
+    const payload = await res.json() as Record<string, any>
+    applyLeaderboardPayload(payload)
+  }
+  catch {}
+}
+
+onMount(() => {
+  void fetchLatestLeaderboard()
+  const es = new EventSource('/api/boards/studio/stream')
+  es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
+    try { applyLeaderboardPayload(JSON.parse(String(ev.data)) as Record<string, any>) }
+    catch {}
+  })
+  es.addEventListener('tile.updated', (ev: MessageEvent) => {
+    try {
+      const tile = JSON.parse(String(ev.data)) as { tileKey?: string; data?: Record<string, any> }
+      if (tile.tileKey === 'ai-tokens' && tile.data) applyLeaderboardPayload(tile.data)
+    }
+    catch {}
+  })
+  return () => es.close()
+})
+</script>
+
+<View class="flex flex-1 flex-col gap-2 justify-between">
+  <View class="flex flex-row gap-2 items-center justify-between">
+    <View class="flex flex-row gap-2 items-baseline min-w-0">
+      <Text class="font-semibold tabular-nums text-2xl text-white tracking-[-0.03em] tvos:text-4xl" :text="totalTokens()" />
+      <Text class="font-medium tabular-nums text-white/65 text-xs tvos:text-base" :text="totalCost()" />
+      <Text :if="hasConnectedAccounts()" class="hidden sm:inline font-mono tabular-nums text-[10px] text-white/45" :text="`7d ${tokens7d()} · 30d ${tokens30d()}`" />
     </View>
-    <Text class="text-[10px] tvos:text-sm font-medium tabular-nums px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 whitespace-nowrap">{{ delta }} today</Text>
+    <a :if="hasConnectedAccounts()" href="/leaderboard" class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] whitespace-nowrap tvos:text-sm bg-[#30D158]/20 hover:bg-[#30D158]/30 border border-[#30D158]/30 rounded-full transition" :text="`${delta()} · Ranks →`" />
+    <a :if="!hasConnectedAccounts()" href="/settings" class="px-2 py-0.5 font-medium text-[#64D2FF] text-[10px] whitespace-nowrap tvos:text-sm bg-[#0A84FF]/20 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/35 rounded-full transition">Connect in Settings →</a>
   </View>
 
   <View class="flex flex-col gap-1">
-    <View class="flex flex-row h-1.5 rounded-full overflow-hidden gap-1 bg-white/10">
-      @foreach(models as mod)
-        <View style="width: {{ mod.share }}%; background-color: {{ mod.color }};" class="h-full rounded-full" />
-      @endforeach
+    <View class="flex overflow-hidden flex-row gap-0.5 h-1.5 bg-white/10 rounded-full">
+      <View :for="mod in models()" :if="mod.share > 0" :style="`width: ${mod.share}%; background-color: ${mod.color};`" class="h-full rounded-full" />
+      <View :if="!hasAnyShare()" class="flex-1 h-full bg-white/15 rounded-full" />
     </View>
-    <View class="flex flex-row items-center justify-between gap-2">
-      @foreach(models as mod)
-        <View class="flex flex-row items-center gap-1">
-          <View style="width: 6px; height: 6px; border-radius: 9999px; background-color: {{ mod.color }};" />
-          <Text class="text-[10px] tvos:text-xs text-white/65">{{ mod.name }}</Text>
-          <Text class="text-[10px] tvos:text-xs font-mono tabular-nums text-white">{{ mod.tokens }}</Text>
-        </View>
-      @endforeach
+    <View class="flex flex-row gap-2 items-center justify-between">
+      <View :for="mod in models()" class="flex flex-row gap-1 items-center min-w-0">
+        <View :style="`width: 6px; height: 6px; border-radius: 9999px; background-color: ${mod.color};`" />
+        <Text class="text-[10px] text-white/65 truncate tvos:text-xs" :text="mod.name" />
+        <Text class="font-mono tabular-nums text-[10px] text-white tvos:text-xs" :text="mod.tokens" />
+      </View>
     </View>
   </View>
 
-  <View class="grid grid-cols-3 gap-1.5">
-    @foreach(members as m)
-      <View class="dash-well rounded-2xl px-2 py-1.5 flex flex-col gap-1 min-w-0">
-        <View class="flex flex-row items-center gap-1.5 min-w-0">
-          @if(m.avatar)
-            <img src="{{ m.avatar }}" alt="{{ m.name }}" class="w-4 h-4 rounded-full object-cover border border-white/25 shrink-0" />
-          @else
-            <StatusDot status="operational" size="6" />
-          @endif
-          <Text class="text-[10px] tvos:text-sm font-semibold text-white truncate">{{ m.name }}</Text>
+  <View :if="hasConnectedAccounts() && members().length > 0" class="grid gap-1.5 grid-cols-3">
+    <View :for="m in members()" class="flex flex-col gap-1 px-2 py-1.5 min-w-0 rounded-2xl dash-well">
+      <View class="flex flex-row gap-1 items-center justify-between min-w-0">
+        <View class="flex flex-row gap-1.5 items-center min-w-0">
+          <Text class="shrink-0 font-mono font-semibold text-[9px] text-white/60" :text="`#${m.rank}`" />
+          <img :if="m.avatar" :src="m.avatar" :alt="m.name" class="object-cover shrink-0 h-4 w-4 border border-white/25 rounded-full" />
+          <Text class="font-semibold text-[10px] text-white truncate tvos:text-sm" :text="m.name" />
         </View>
-        <Text class="text-[10px] tvos:text-sm font-mono tabular-nums text-white/80">{{ m.tokens }} · {{ m.cost }}</Text>
+        <View :class="m.active ? 'w-1.5 h-1.5 rounded-full bg-[#30D158]' : 'w-1.5 h-1.5 rounded-full bg-white/30'" />
       </View>
-    @endforeach
+      <View class="flex flex-row gap-1 items-baseline justify-between">
+        <Text class="font-mono font-semibold tabular-nums text-[10px] text-white tvos:text-sm" :text="m.tokens24h || m.tokens" />
+        <Text class="font-mono tabular-nums text-[9px] text-white/60 tvos:text-xs" :text="m.cost24h || m.cost" />
+      </View>
+      <View class="flex overflow-hidden flex-row gap-0.5 h-1 bg-white/10 rounded-full">
+        <View :for="seg in (m.providerMix || [])" :if="seg.pct > 0" :style="`width: ${seg.pct}%; background-color: ${seg.color};`" class="h-full rounded-full" />
+      </View>
+    </View>
+  </View>
+
+  <View :if="!hasConnectedAccounts()" class="flex flex-row gap-2 items-center justify-between px-3 py-2 rounded-2xl dash-well">
+    <View class="flex flex-col min-w-0">
+      <Text class="font-medium text-white text-xs truncate">Connect team AI accounts to start the leaderboard</Text>
+      <Text class="text-[10px] text-white/55 truncate">Supports Claude, Codex / ChatGPT, and Antigravity / Gemini</Text>
+    </View>
+    <a href="/settings" class="shrink-0 px-2.5 py-1 font-semibold text-[10px] text-black whitespace-nowrap bg-white hover:bg-white/90 rounded-full transition">Setup</a>
   </View>
 </View>
