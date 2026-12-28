@@ -8,7 +8,7 @@ A real-time, cross-platform studio wallboard built with [Stacks](https://stacksj
 
 ## Highlights
 
-- **One codebase, three native targets**: Universal STX components render to Web (HTML + CSS Grid), native macOS AppKit (`NSView` + `NSVisualEffectView`), and native Apple TV (`UIKit` / `TVUIKit` + `UIVisualEffectView` + `UIFocusGuide` + `TVTopShelfProvider`).
+- **One codebase, four native targets**: Universal STX components render to Web (HTML + CSS Grid), native macOS AppKit (`NSView` + `NSVisualEffectView`), native iOS (`UIKit` + Safe Areas + Adaptive Liquid Glass), and native Apple TV (`UIKit` / `TVUIKit` + `UIVisualEffectView` + `UIFocusGuide` + `TVTopShelfProvider`).
 - **Apple Liquid Glass UI & aerial backdrops**: Ships with Apple Sonoma Horizon, Sonoma Dark Motion (1080p looping video), and Radial Sky backdrops, plus a live `Scene` switcher in the floating Control Center pill bar.
 - **Spatie-style Bento Grid (`a1:b2`)**: Position and span tiles using spreadsheet coordinates with live collision validation and a shared 2D weighted Zig Grid solver (`craft_native_grid_v2`) across Web, macOS, and tvOS.
 - **Real-time Server-Sent Events (SSE)**: Every tile update, webhook push, or layout edit streams to all connected browsers, Mac displays, and Apple TVs in milliseconds over `/api/boards/:slug/stream`.
@@ -18,7 +18,7 @@ A real-time, cross-platform studio wallboard built with [Stacks](https://stacksj
   - **AnalyticsHQ**: Live visitor count, 24h views, sparkline trend, and top referrers.
   - **LogHQ**: Structured log throughput, `2xx` / `warn` / `err` distribution bar, and live log tail.
   - **Stacks Ecosystem**: Dynamically discovers and aggregates 30-day npm downloads across all 665+ org-owned packages (`@stacksjs/*`, `@ts-cloud/*`, `@dtsx/*`, `craft-native`, `pickier`, `very-good-adblock`, and more).
-  - **Team Work & AI Token Usage**: Dedicated cards for Chris and Glenn with real GitHub avatars, active PRs, commits today, and per-model / per-member AI token budgets.
+  - **Team Work & Live AI Leaderboard**: Dedicated cards for Chris and Glenn with real GitHub avatars, active PRs, commits today, and real multi-member, multi-provider AI usage rankings (**Anthropic / Claude**, **OpenAI / Codex / ChatGPT**, and **Google / Antigravity / Gemini**) fed by both encrypted Cloud Admin API polling and opt-in privacy-first local CLI pushes (`/leaderboard`, `/settings`).
   - **Los Angeles Weather & Studio Audio**: Live Open-Meteo LA weather + 5-hour forecast rail, and a wide Now Playing bar showing the active source (**Apple Music**, **Spotify**, or **YouTube Music**), Up Next, and AirPlay output.
 - **Zero-typing Apple TV pairing**: Pair an Apple TV in seconds via a 6-character code from `/settings` or the wallboard modal, with encrypted integration secrets (`AES-256-GCM`) stored locally in SQLite WAL.
 
@@ -63,9 +63,12 @@ Open `http://localhost:3000` for the wallboard and `http://localhost:3000/settin
 |---|---|
 | `./buddy dev` | Run the Web wallboard and API server |
 | `./buddy dev:desktop` | Launch the native macOS AppKit desktop app with HMR |
+| `./buddy dev:mobile` | Build and launch the native iOS mobile app in Simulator |
 | `./buddy dev:tvos` | Build and launch the native Apple TV (tvOS) app |
 | `./buddy build:desktop` | Build the production macOS `.app` bundle |
+| `./buddy build:ios` | Build the native iOS mobile project & compiled screen bundle (`bun run build:mobile`) |
 | `./buddy build:tvos` | Build the tvOS `.app`, `CraftLayout.xcframework`, `.brandassets`, and `TopShelf.appex` |
+| `bun run ai:sync -- ...` | Push local aggregate Claude / Codex / Antigravity token counts (never prompts) |
 | `bun run make:tile MyMetric` | Scaffold a new custom tile component and registry entry |
 | `./buddy test` | Run the unit and API test suite |
 | `./buddy lint` | Lint with Pickier (`./buddy lint:fix` to auto-fix) |
@@ -89,22 +92,28 @@ curl -X POST http://127.0.0.1:3280/api/tiles/metrics/push \
 ```text
 app/
   Dashboard/
-    Database.ts        # SQLite WAL store, boards, tiles, snapshots, and TV pairings
-    TileRegistry.ts    # Live fetchers (Open-Meteo, 665+ org npm packages, 15 GitHub orgs, uptime)
-    ApiHandler.ts      # REST + SSE (/api/boards/:slug/stream) + Apple TV pairing endpoints
+    Database.ts        # SQLite WAL store, boards, tiles, team_members, ai_accounts, ai_usage_snapshots & pairings
+    AiProviders.ts     # Extensible Claude, Codex/ChatGPT & Antigravity/Gemini registry + Cloud Admin pollers
+    AiSyncService.ts   # Credential verification, Cloud API sync & opt-in local collector runner
+    LocalAiCollectors.ts # Privacy-first aggregate local CLI token collectors (never reads prompts)
+    TileRegistry.ts    # Live fetchers (Open-Meteo, 665+ org npm packages, 15 GitHub orgs, uptime, AI usage)
+    ApiHandler.ts      # Validated REST + SSE (/api/boards/:slug/stream) + AI accounts/leaderboard + pairing
     GridPosition.ts    # Spatie coordinate parser (a1:b2) & collision detection
     SolarTheme.ts      # NOAA sunrise/sunset automatic dark/light calculation
-    SecretCipher.ts    # AES-256-GCM integration secret encryption
+    SecretCipher.ts    # AES-256-GCM integration & AI secret encryption + ingest tokens
     SafeFetch.ts       # SSRF-safe HTTP client with timeout & size bounds
-  Desktop/Agent.ts     # Embedded Bun API agent for standalone macOS desktop builds
+  Desktop/
+    Agent.ts           # Embedded Bun API agent + opt-in local AI collector for macOS desktop builds
+    SyncAiUsage.ts     # One-line CLI usage sync helper (`bun run ai:sync`)
   Commands/            # Custom Buddy commands (make:tile)
 resources/
   components/Dashboard/
-    DashboardTile.stx  # Universal Liquid Glass tile wrapper (Web + macOS + tvOS)
+    DashboardTile.stx  # Universal Liquid Glass tile wrapper (Web + macOS + iOS + tvOS)
     Tiles/             # TimeWeather, TeamWork, AiTokenUsage, AnalyticsHQ, StatusHQ, BugHQ, LogHQ, EcosystemDownloads, NowPlaying, ...
-  views/               # Web wallboard (index.stx) and settings/pairing (settings.stx)
+  views/               # Web wallboard (index.stx), live AI leaderboard (leaderboard.stx) & settings (settings.stx)
   native/
     desktop/           # Native macOS AppKit screens (Main.stx, Settings.stx)
+    mobile/            # Native iOS screens (Main.stx, Leaderboard.stx, Settings.stx)
     tv/                # Native Apple TV tvOS screens (TV.stx, TVPairing.stx)
 public/assets/
   media/               # Apple Sonoma Horizon, Sonoma Dark Motion MP4, and Radial Sky backdrops

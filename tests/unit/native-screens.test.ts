@@ -1,0 +1,201 @@
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { compileNativeBundle } from '@stacksjs/stx/native'
+import { mountNativeScreen, unmountAllNativeScreens } from '@stacksjs/stx/native/testing'
+import { handleDashboardApiRequest } from '../../app/Dashboard/ApiHandler'
+import { openDashboardDb, seedDashboardDatabase } from '../../app/Dashboard/Database'
+
+const ROOT = resolve(import.meta.dir, '../..')
+
+function createMockApi(db: ReturnType<typeof openDashboardDb>) {
+  return async (path: string, init: { method?: string; body?: any; headers?: Record<string, string> }) => {
+    const req = new Request(`http://127.0.0.1:3280${path}`, {
+      method: init.method ?? 'GET',
+      headers: init.headers,
+      body: init.body !== undefined ? (typeof init.body === 'string' ? init.body : JSON.stringify(init.body)) : undefined,
+    })
+    const res = await handleDashboardApiRequest(req, db)
+    const text = await res.text()
+    try { return JSON.parse(text) }
+    catch { return text }
+  }
+}
+
+describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple TV tvOS)', () => {
+  test('compiles all macOS Desktop, iOS Mobile, and Apple TV tvOS screens cleanly with zero errors', async () => {
+    const desktopResult = await compileNativeBundle({
+      screens: {
+        Main: resolve(ROOT, 'resources/native/desktop/Main.stx'),
+        Settings: resolve(ROOT, 'resources/native/desktop/Settings.stx'),
+      },
+      initialScreen: 'Main',
+      minify: true,
+      root: ROOT,
+    })
+    const desktopErrors = (desktopResult.diagnostics ?? []).filter(d => d.level === 'error')
+    expect(desktopErrors).toEqual([])
+    expect(desktopResult.code && desktopResult.code.length > 500).toBe(true)
+
+    const mobileResult = await compileNativeBundle({
+      screens: {
+        Main: resolve(ROOT, 'resources/native/mobile/Main.stx'),
+        Leaderboard: resolve(ROOT, 'resources/native/mobile/Leaderboard.stx'),
+        Settings: resolve(ROOT, 'resources/native/mobile/Settings.stx'),
+      },
+      initialScreen: 'Main',
+      minify: true,
+      root: ROOT,
+    })
+    const mobileErrors = (mobileResult.diagnostics ?? []).filter(d => d.level === 'error')
+    expect(mobileErrors).toEqual([])
+    expect(mobileResult.code && mobileResult.code.length > 500).toBe(true)
+
+    const tvResult = await compileNativeBundle({
+      screens: {
+        TV: resolve(ROOT, 'resources/native/tv/TV.stx'),
+        TVPairing: resolve(ROOT, 'resources/native/tv/TVPairing.stx'),
+      },
+      initialScreen: 'TV',
+      minify: true,
+      root: ROOT,
+    })
+    const tvErrors = (tvResult.diagnostics ?? []).filter(d => d.level === 'error')
+    expect(tvErrors).toEqual([])
+    expect(tvResult.code && tvResult.code.length > 500).toBe(true)
+  })
+
+  test('renders and hydrates iOS Mobile Main, Leaderboard, and Settings screens with live AI leaderboard data', async () => {
+    const db = openDashboardDb(':memory:')
+    seedDashboardDatabase(db)
+
+    // Seed a real connected Claude account + usage snapshot so leaderboard renders live rankings
+    const created = await (await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/ai-accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 1, provider: 'claude', connectionMode: 'local_cli', label: 'Chris · Claude Max' }),
+    }), db)).json() as { account: { id: number }; ingestToken: string }
+
+    await handleDashboardApiRequest(new Request(`http://127.0.0.1:3280/api/ai-accounts/${created.account.id}/usage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${created.ingestToken}` },
+      body: JSON.stringify({ model: 'claude-sonnet-4', inputTokens: 1_200_000, outputTokens: 300_000 }),
+    }), db)
+
+    const bundle = await compileNativeBundle({
+      screens: {
+        Main: resolve(ROOT, 'resources/native/mobile/Main.stx'),
+        Leaderboard: resolve(ROOT, 'resources/native/mobile/Leaderboard.stx'),
+        Settings: resolve(ROOT, 'resources/native/mobile/Settings.stx'),
+      },
+      initialScreen: 'Main',
+      minify: false,
+      root: ROOT,
+    })
+
+    try {
+      const mainScreen = mountNativeScreen(bundle.code!, 'Main', {
+        platform: 'ios',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await mainScreen.waitFor(() => mainScreen.texts().some(t => t.includes('1.50M')), 'mobile main hydrates live AI tokens')
+      expect(mainScreen.mutationErrors).toEqual([])
+      expect(mainScreen.byTestID('mobile-dashboard')).toBeDefined()
+
+      // Switch appearance to light mode and verify zero mutation errors
+      mainScreen.appearance('light')
+      await mainScreen.settle(20)
+      expect(mainScreen.mutationErrors).toEqual([])
+
+      // Tap Ranks nav button -> opens /leaderboard
+      const ranksBtn = mainScreen.byTestID('mobile-nav-leaderboard')
+      expect(ranksBtn).toBeDefined()
+      mainScreen.press(ranksBtn!)
+      expect(mainScreen.opened).toContain('/leaderboard')
+
+      const lbScreen = mountNativeScreen(bundle.code!, 'Leaderboard', {
+        platform: 'ios',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await lbScreen.waitFor(() => lbScreen.texts().some(t => t.includes('1.50M')), 'mobile leaderboard hydrates totals')
+      expect(lbScreen.texts().some(t => t.includes('Chris'))).toBe(true)
+      expect(lbScreen.mutationErrors).toEqual([])
+
+      const settingsScreen = mountNativeScreen(bundle.code!, 'Settings', {
+        platform: 'ios',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Chris · Claude Max')), 'mobile settings loads connected AI account')
+      expect(settingsScreen.mutationErrors).toEqual([])
+    }
+    finally {
+      unmountAllNativeScreens()
+    }
+  })
+
+  test('renders macOS Desktop Main & Apple TV TV.stx with live AI leaderboard parity', async () => {
+    const db = openDashboardDb(':memory:')
+    seedDashboardDatabase(db)
+
+    const desktopBundle = await compileNativeBundle({
+      screens: {
+        Main: resolve(ROOT, 'resources/native/desktop/Main.stx'),
+        Settings: resolve(ROOT, 'resources/native/desktop/Settings.stx'),
+      },
+      initialScreen: 'Main',
+      minify: false,
+      root: ROOT,
+    })
+
+    const tvBundle = await compileNativeBundle({
+      screens: {
+        TV: resolve(ROOT, 'resources/native/tv/TV.stx'),
+      },
+      initialScreen: 'TV',
+      minify: false,
+      root: ROOT,
+    })
+
+    try {
+      const desktopMain = mountNativeScreen(desktopBundle.code!, 'Main', {
+        platform: 'macos',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await desktopMain.waitFor(() => desktopMain.texts().some(t => t.includes('Connect Claude, Codex, or Antigravity')), 'desktop shows graceful unlinked fallback')
+      expect(desktopMain.mutationErrors).toEqual([])
+
+      const tvScreen = mountNativeScreen(tvBundle.code!, 'TV', {
+        platform: 'ios',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await tvScreen.waitFor(() => tvScreen.texts().some(t => t.includes('Connect Claude, Codex, or Antigravity')), 'tvOS shows graceful unlinked fallback')
+      const aiTile = tvScreen.byTestID('tvos-ai-leaderboard-tile')
+      expect(aiTile).toBeDefined()
+      tvScreen.press(aiTile!)
+      await tvScreen.waitFor(() => Boolean(tvScreen.byTestID('tvos-spotlight-modal')), 'tvOS opens AI leaderboard spotlight modal')
+      expect(tvScreen.mutationErrors).toEqual([])
+    }
+    finally {
+      unmountAllNativeScreens()
+    }
+  })
+
+  test('config/mobile.ts configures both ios native mobile screens and tvos wallboard screens', async () => {
+    const mod = await import('../../config/mobile')
+    const cfg = mod.default
+    expect(cfg.ios.renderer).toBe('native')
+    expect(cfg.ios.nativeScreensDir).toBe('resources/native/mobile')
+    expect(cfg.ios.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(cfg.tvos?.nativeScreensDir).toBe('resources/native/tv')
+    expect(cfg.tvos?.nativeScreens).toEqual({ TV: 'TV', TVPairing: 'TVPairing' })
+
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
+    expect(pkg.scripts['dev:mobile']).toBeDefined()
+    expect(pkg.scripts['build:mobile']).toBeDefined()
+  })
+})
