@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { type AiUsageBucket, estimateAiCostUsd, normalizeAiProvider } from './AiProviders'
 
 export interface LocalCollectorOptions {
@@ -8,6 +8,20 @@ export interface LocalCollectorOptions {
   lookbackHours?: number
   maxFiles?: number
   overrideDir?: string
+}
+
+export interface LocalCollectorDiagnostic {
+  provider: 'claude' | 'codex' | 'gemini'
+  name: string
+  pathsChecked: string[]
+  existingPaths: string[]
+  recentFileCount: number
+  buckets24h: number
+  tokens24h: number
+  buckets7d: number
+  tokens7d: number
+  estimatedCost7dUsd: number
+  modelsDetected: string[]
 }
 
 interface BucketAccumulator {
@@ -22,6 +36,8 @@ interface BucketAccumulator {
   sessions: Set<string>
 }
 
+const SKIP_DIRS = new Set(['node_modules', '.git', 'cache', 'bin', 'media_cas', 'crashes', 'plugin_data'])
+
 function toUtcHourBucket(tsMs: number): { bucketStart: string; bucketEnd: string } {
   const start = new Date(tsMs)
   start.setUTCMinutes(0, 0, 0)
@@ -34,7 +50,7 @@ function walkRecentFiles(rootDir: string, extensions: string[], cutoffMs: number
   const found: Array<{ path: string; mtimeMs: number }> = []
   const stack = [rootDir]
 
-  while (stack.length > 0 && found.length < maxFiles * 2) {
+  while (stack.length > 0 && found.length < maxFiles * 4) {
     const dir = stack.pop()!
     let entries
     try {
@@ -46,13 +62,13 @@ function walkRecentFiles(rootDir: string, extensions: string[], cutoffMs: number
     for (const entry of entries) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name === '.git') continue
+        if (SKIP_DIRS.has(entry.name)) continue
         stack.push(full)
       }
       else if (entry.isFile() && extensions.some(ext => entry.name.endsWith(ext))) {
         try {
           const st = statSync(full)
-          if (st.mtimeMs >= cutoffMs && st.size > 0 && st.size <= 25 * 1024 * 1024)
+          if (st.mtimeMs >= cutoffMs && st.size > 0 && st.size <= 50 * 1024 * 1024)
             found.push({ path: full, mtimeMs: st.mtimeMs })
         }
         catch {}
@@ -90,7 +106,18 @@ function addSample(
   const inTok = Math.max(0, Math.round(Number.isFinite(inputTokens) ? inputTokens : 0))
   const outTok = Math.max(0, Math.round(Number.isFinite(outputTokens) ? outputTokens : 0))
   const cacheTok = Math.max(0, Math.round(Number.isFinite(cachedTokens) ? cachedTokens : 0))
-  const totalTok = Math.max(inTok + outTok + cacheTok, Math.round(Number.isFinite(explicitTotal ?? 0) ? (explicitTotal ?? 0) : 0))
+  const explicit = Math.max(0, Math.round(Number.isFinite(explicitTotal ?? 0) ? (explicitTotal ?? 0) : 0))
+
+  // When a provider reports explicit total_tokens === input_tokens + output_tokens
+  // (e.g. OpenAI Codex where input_tokens already includes cached_input_tokens),
+  // separate non-cached input cleanly so cached tokens are never double-counted.
+  let effectiveInput = inTok
+  if (explicit > 0 && cacheTok > 0 && inTok + outTok === explicit && cacheTok <= inTok) {
+    effectiveInput = inTok - cacheTok
+  }
+
+  const computedSum = effectiveInput + outTok + cacheTok
+  const totalTok = explicit > 0 ? Math.max(explicit, computedSum) : computedSum
   if (totalTok <= 0) return
 
   const cleanModel = (model || 'unknown').slice(0, 96)
@@ -111,7 +138,7 @@ function addSample(
     }
     map.set(key, acc)
   }
-  acc.inputTokens += inTok
+  acc.inputTokens += effectiveInput
   acc.outputTokens += outTok
   acc.cachedTokens += cacheTok
   acc.totalTokens += totalTok
@@ -140,8 +167,9 @@ function finalizeBuckets(providerId: string, map: Map<string, BucketAccumulator>
 
 /**
  * Privacy-first Claude Code local usage collector.
- * Reads ONLY numeric usage counters, timestamps, session IDs, and model names from
- * `~/.claude/projects/**\/*.jsonl`. NEVER reads or retains prompt/message contents.
+ * Reads ONLY numeric usage counters, timestamps, request/session IDs, and model names from
+ * `~/.claude/projects/**\/*.jsonl`. Deduplicates streaming chunks by `requestId`/`message.id`
+ * so multi-chunk responses are never overcounted. NEVER reads or retains prompt/message contents.
  */
 export function collectLocalClaudeUsage(options: LocalCollectorOptions = {}): AiUsageBucket[] {
   const home = options.homeDir ?? homedir()
@@ -160,6 +188,17 @@ export function collectLocalClaudeUsage(options: LocalCollectorOptions = {}): Ai
     }
     catch { continue }
 
+    interface ClaudeSample {
+      tsMs: number
+      model: string
+      inputTokens: number
+      outputTokens: number
+      cachedTokens: number
+      sessionKey: string
+    }
+    const dedupedByRequest = new Map<string, ClaudeSample>()
+    const anonymousSamples: ClaudeSample[] = []
+
     for (const line of text.split('\n')) {
       if (!line || !line.includes('usage')) continue
       let row: any
@@ -174,7 +213,28 @@ export function collectLocalClaudeUsage(options: LocalCollectorOptions = {}): Ai
       const inputTokens = Number(usage.input_tokens ?? 0)
       const outputTokens = Number(usage.output_tokens ?? 0)
       const cachedTokens = Number(usage.cache_read_input_tokens ?? 0) + Number(usage.cache_creation_input_tokens ?? 0)
-      addSample(buckets, tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey)
+      const sample: ClaudeSample = { tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey }
+
+      const reqKey = typeof row?.requestId === 'string' && row.requestId
+        ? row.requestId
+        : (typeof row?.message?.id === 'string' && row.message.id ? row.message.id : '')
+
+      if (reqKey) {
+        const prev = dedupedByRequest.get(reqKey)
+        if (!prev || sample.outputTokens >= prev.outputTokens) {
+          dedupedByRequest.set(reqKey, sample)
+        }
+      }
+      else {
+        anonymousSamples.push(sample)
+      }
+    }
+
+    for (const sample of dedupedByRequest.values()) {
+      addSample(buckets, sample.tsMs, sample.model, sample.inputTokens, sample.outputTokens, sample.cachedTokens, sample.sessionKey)
+    }
+    for (const sample of anonymousSamples) {
+      addSample(buckets, sample.tsMs, sample.model, sample.inputTokens, sample.outputTokens, sample.cachedTokens, sample.sessionKey)
     }
   }
 
@@ -184,7 +244,8 @@ export function collectLocalClaudeUsage(options: LocalCollectorOptions = {}): Ai
 /**
  * Privacy-first OpenAI Codex CLI local usage collector.
  * Reads ONLY numeric token_count / usage telemetry from `~/.codex/sessions/**\/*.jsonl`.
- * NEVER reads or retains prompt/message contents.
+ * Deduplicates consecutive repeated `total_token_usage` snapshots and avoids double-counting
+ * cached tokens already included inside `input_tokens`. NEVER reads or retains prompt contents.
  */
 export function collectLocalCodexUsage(options: LocalCollectorOptions = {}): AiUsageBucket[] {
   const home = options.homeDir ?? homedir()
@@ -204,6 +265,7 @@ export function collectLocalCodexUsage(options: LocalCollectorOptions = {}): AiU
     catch { continue }
 
     let currentModel = 'codex'
+    let lastCumulativeTotal = -1
     for (const line of text.split('\n')) {
       if (!line) continue
       if (!line.includes('token') && !line.includes('usage') && !line.includes('model')) continue
@@ -214,8 +276,11 @@ export function collectLocalCodexUsage(options: LocalCollectorOptions = {}): AiU
       if (typeof row?.payload?.model === 'string') currentModel = row.payload.model
       else if (typeof row?.model === 'string') currentModel = row.model
 
-      // Codex CLI emits `event_msg` with `payload.type === 'token_count'` (`info.last_token_usage`)
-      // or direct `usage` objects on turn summaries.
+      // Deduplicate consecutive Codex `token_count` events that re-emit identical cumulative totals
+      const cumulativeTotal = Number(row?.payload?.info?.total_token_usage?.total_tokens ?? -1)
+      if (cumulativeTotal > 0 && cumulativeTotal === lastCumulativeTotal) continue
+      if (cumulativeTotal > 0) lastCumulativeTotal = cumulativeTotal
+
       const usage = row?.payload?.info?.last_token_usage
         ?? row?.payload?.last_token_usage
         ?? row?.payload?.usage
@@ -238,8 +303,11 @@ export function collectLocalCodexUsage(options: LocalCollectorOptions = {}): AiU
 
 /**
  * Privacy-first Antigravity / Gemini CLI local usage collector.
- * Reads ONLY numeric `usageMetadata` / `tokenUsage` counters from `~/.gemini/antigravity`
- * and `~/.gemini/tmp`. NEVER reads or retains prompt/message contents.
+ * Reads ONLY numeric token counters, timestamps, and model names from:
+ * - `~/.gemini/antigravity/brain/**\/.system_generated/logs/transcript.jsonl`
+ *   (top-level `input_tokens`, `output_tokens`, `cache_read_tokens`, `created_at`, `model`)
+ * - `~/.gemini/tmp/**\/*.{json,jsonl}` (`usageMetadata` / `tokenUsage` / `usage`)
+ * Skips `transcript_full.jsonl` to prevent double-counting. NEVER reads or retains prompt text.
  */
 export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}): AiUsageBucket[] {
   const home = options.homeDir ?? homedir()
@@ -252,27 +320,54 @@ export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}
 
   const inspectRecord = (obj: any, fallbackMs: number, sessionKey: string): void => {
     if (!obj || typeof obj !== 'object') return
+
+    // Format A: Antigravity compact `transcript.jsonl` step records carry top-level numeric fields
+    const hasTopLevelTokens = typeof obj.input_tokens === 'number'
+      || typeof obj.output_tokens === 'number'
+      || typeof obj.cache_read_tokens === 'number'
+
+    if (hasTopLevelTokens) {
+      const tsMs = parseTimestampMs(obj.created_at ?? obj.timestamp ?? obj.recordedAt ?? obj.createdAt, fallbackMs)
+      if (tsMs < cutoffMs) return
+      const model = String(obj.model ?? obj.modelName ?? 'antigravity-gemini')
+      const inputTokens = Number(obj.input_tokens ?? 0)
+      const outputTokens = Number(obj.output_tokens ?? 0)
+      const cachedTokens = Number(obj.cache_read_tokens ?? 0) + Number(obj.cache_creation_tokens ?? obj.cache_write_tokens ?? 0)
+      const totalTokens = Number(obj.total_tokens ?? 0)
+      addSample(buckets, tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey, totalTokens)
+      return
+    }
+
+    // Format B: Gemini CLI / telemetry records with nested `usageMetadata`, `tokenUsage`, or `usage`
     const usage = obj.usageMetadata ?? obj.tokenUsage ?? obj.usage
     if (usage && typeof usage === 'object') {
-      const tsMs = parseTimestampMs(obj.timestamp ?? obj.recordedAt ?? obj.createdAt, fallbackMs)
-      if (tsMs >= cutoffMs) {
-        const model = String(obj.model ?? obj.modelName ?? usage.model ?? 'antigravity-gemini')
-        const inputTokens = Number(usage.promptTokenCount ?? usage.inputTokens ?? usage.input_tokens ?? 0)
-        const outputTokens = Number(usage.candidatesTokenCount ?? usage.outputTokens ?? usage.output_tokens ?? 0)
-        const cachedTokens = Number(usage.cachedContentTokenCount ?? usage.cachedTokens ?? usage.cached_tokens ?? 0)
-        const totalTokens = Number(usage.totalTokenCount ?? usage.totalTokens ?? usage.total_tokens ?? 0)
-        addSample(buckets, tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey, totalTokens)
-      }
+      const tsMs = parseTimestampMs(obj.created_at ?? obj.timestamp ?? obj.recordedAt ?? obj.createdAt, fallbackMs)
+      if (tsMs < cutoffMs) return
+      const model = String(obj.model ?? obj.modelName ?? usage.model ?? 'antigravity-gemini')
+      const inputTokens = Number(usage.promptTokenCount ?? usage.inputTokens ?? usage.input_tokens ?? 0)
+      const outputTokens = Number(usage.candidatesTokenCount ?? usage.outputTokens ?? usage.output_tokens ?? 0)
+      const cachedTokens = Number(usage.cachedContentTokenCount ?? usage.cachedTokens ?? usage.cached_tokens ?? usage.cache_read_tokens ?? 0)
+      const totalTokens = Number(usage.totalTokenCount ?? usage.totalTokens ?? usage.total_tokens ?? 0)
+      addSample(buckets, tsMs, model, inputTokens, outputTokens, cachedTokens, sessionKey, totalTokens)
     }
   }
 
   for (const dir of candidateDirs) {
-    const files = walkRecentFiles(dir, ['.jsonl', '.json'], cutoffMs, options.maxFiles ?? 200)
+    const files = walkRecentFiles(dir, ['.jsonl', '.json'], cutoffMs, options.maxFiles ?? 250)
     for (const file of files) {
-      // Only scan usage/telemetry/transcript metadata files — skip unrelated large configs
-      const lower = file.toLowerCase()
-      if (!options.overrideDir && !lower.includes('usage') && !lower.includes('telemetry') && !lower.includes('chat') && !lower.includes('session'))
-        continue
+      const fileBase = basename(file).toLowerCase()
+      // Never read transcript_full.jsonl (duplicates compact transcript.jsonl and carries full payloads)
+      if (fileBase === 'transcript_full.jsonl') continue
+
+      if (!options.overrideDir) {
+        const lower = file.toLowerCase()
+        const isAllowed = fileBase === 'transcript.jsonl'
+          || lower.includes('usage')
+          || lower.includes('telemetry')
+          || lower.includes('chat')
+          || lower.includes('session')
+        if (!isAllowed) continue
+      }
 
       let text = ''
       let fallbackMs = Date.now()
@@ -303,7 +398,7 @@ export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}
               for (const s of parsed.sessions) inspectRecord(s, fallbackMs, String(s?.id ?? file))
             }
             if (Array.isArray(parsed.messages)) {
-              for (const m of parsed.messages) inspectRecord(m, fallbackMs, String(parsed.sessionId ?? file))
+              for (const m of parsed.messages) inspectRecord(m, fallbackMs, String(m?.sessionId ?? file))
             }
           }
         }
@@ -321,4 +416,72 @@ export function collectLocalAiUsage(provider: string, options: LocalCollectorOpt
   if (canonical === 'codex') return collectLocalCodexUsage(options)
   if (canonical === 'gemini') return collectLocalAntigravityUsage(options)
   return []
+}
+
+/**
+ * Privacy-first diagnostic probe across all three local AI CLI providers.
+ * Inspects directory presence and aggregate numeric token totals only — never reads prompts.
+ */
+export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): LocalCollectorDiagnostic[] {
+  const home = options.homeDir ?? homedir()
+  const cutoff7dMs = Date.now() - 168 * 3_600_000
+  const cutoff24hIso = new Date(Date.now() - 24 * 3_600_000).toISOString()
+
+  const specs: Array<{
+    provider: 'claude' | 'codex' | 'gemini'
+    name: string
+    paths: string[]
+    exts: string[]
+    collect: () => AiUsageBucket[]
+  }> = [
+    {
+      provider: 'claude',
+      name: 'Claude Code',
+      paths: [join(home, '.claude', 'projects')],
+      exts: ['.jsonl'],
+      collect: () => collectLocalClaudeUsage({ ...options, homeDir: home, lookbackHours: 168 }),
+    },
+    {
+      provider: 'codex',
+      name: 'OpenAI Codex CLI',
+      paths: [join(home, '.codex', 'sessions')],
+      exts: ['.jsonl'],
+      collect: () => collectLocalCodexUsage({ ...options, homeDir: home, lookbackHours: 168 }),
+    },
+    {
+      provider: 'gemini',
+      name: 'Antigravity / Gemini',
+      paths: [join(home, '.gemini', 'antigravity'), join(home, '.gemini', 'tmp')],
+      exts: ['.jsonl', '.json'],
+      collect: () => collectLocalAntigravityUsage({ ...options, homeDir: home, lookbackHours: 168 }),
+    },
+  ]
+
+  return specs.map((spec) => {
+    const existingPaths = spec.paths.filter(p => existsSync(p))
+    let recentFileCount = 0
+    for (const dir of existingPaths) {
+      recentFileCount += walkRecentFiles(dir, spec.exts, cutoff7dMs, options.maxFiles ?? 250).length
+    }
+    const buckets7d = spec.collect()
+    const buckets24h = buckets7d.filter(b => b.bucketStart >= cutoff24hIso)
+    const tokens7d = buckets7d.reduce((sum, b) => sum + b.totalTokens, 0)
+    const tokens24h = buckets24h.reduce((sum, b) => sum + b.totalTokens, 0)
+    const estimatedCost7dUsd = Math.round(buckets7d.reduce((sum, b) => sum + b.estimatedCostUsd, 0) * 100) / 100
+    const modelsDetected = [...new Set(buckets7d.map(b => b.model))].slice(0, 6)
+
+    return {
+      provider: spec.provider,
+      name: spec.name,
+      pathsChecked: spec.paths,
+      existingPaths,
+      recentFileCount,
+      buckets24h: buckets24h.length,
+      tokens24h,
+      buckets7d: buckets7d.length,
+      tokens7d,
+      estimatedCost7dUsd,
+      modelsDetected,
+    }
+  })
 }

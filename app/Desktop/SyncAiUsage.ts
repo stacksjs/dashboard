@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync } from 'node:fs'
 import process from 'node:process'
-import { type AiUsageBucket, normalizeAiProvider } from '../Dashboard/AiProviders'
-import { collectLocalAiUsage } from '../Dashboard/LocalAiCollectors'
+import { type AiUsageBucket, formatCompactTokens, formatUsd, normalizeAiProvider } from '../Dashboard/AiProviders'
+import { collectLocalAiUsage, diagnoseLocalAiCollectors, type LocalCollectorDiagnostic } from '../Dashboard/LocalAiCollectors'
 import { assertSafeUrl } from '../Dashboard/SafeFetch'
 import {
   installLaunchAgent,
@@ -17,7 +17,7 @@ import {
 } from './SyncConfig'
 
 export interface SyncCliArgs {
-  mode: 'single' | 'all' | 'status' | 'remove' | 'install-agent' | 'uninstall-agent' | 'help'
+  mode: 'single' | 'all' | 'status' | 'doctor' | 'remove' | 'install-agent' | 'uninstall-agent' | 'help'
   server: string
   accountId?: number
   provider?: string
@@ -43,6 +43,7 @@ export interface SyncAccountResult {
 
 export interface SyncCliDeps {
   collect?: (provider: string, opts: { lookbackHours: number }) => AiUsageBucket[]
+  diagnose?: () => LocalCollectorDiagnostic[]
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
   plistPath?: string
   skipLaunchctl?: boolean
@@ -56,6 +57,7 @@ const USAGE_TEXT = [
   'Usage:',
   '  bun run ai:sync -- --server http://127.0.0.1:3280 --account <id> --provider <claude|codex|gemini> --token <sd_ai_...> [--save] [--hours 168] [--dry-run]',
   '  bun run ai:sync -- --all [--watch [seconds]] [--hours 168] [--dry-run]',
+  '  bun run ai:sync -- --doctor',
   '  bun run ai:sync -- --status',
   '  bun run ai:sync -- --remove <accountId>',
   '  bun run ai:sync -- --install-agent [--interval 300] [--hours 168]',
@@ -91,6 +93,9 @@ export function parseSyncCliArgs(argv: string[]): SyncCliArgs {
   }
   if (argv.includes('--status')) {
     return { mode: 'status', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+  }
+  if (argv.includes('--doctor') || argv.includes('--probe')) {
+    return { mode: 'doctor', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
   if (argv.includes('--install-agent')) {
     return { mode: 'install-agent', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
@@ -261,6 +266,19 @@ export async function runSyncCli(argv: string[], deps: SyncCliDeps = {}): Promis
 
   if (args.mode === 'help') {
     log(USAGE_TEXT)
+    return { exitCode: 0 }
+  }
+
+  if (args.mode === 'doctor') {
+    const diagnostics = (deps.diagnose ?? (() => diagnoseLocalAiCollectors()))()
+    log('Local AI Collector Doctor (aggregate token counts only — never reads prompts):')
+    for (const d of diagnostics) {
+      const statusTag = d.tokens7d > 0 ? 'OK' : d.existingPaths.length > 0 ? 'FOUND (0 recent tokens)' : 'NOT FOUND'
+      log(`  [${statusTag}] ${d.name} (${d.provider})`)
+      log(`       Paths: ${d.existingPaths.length > 0 ? d.existingPaths.join(', ') : `${d.pathsChecked.join(', ')} (missing)`}`)
+      log(`       24h: ${formatCompactTokens(d.tokens24h)} (${d.buckets24h} buckets) · 7d: ${formatCompactTokens(d.tokens7d)} (~${formatUsd(d.estimatedCost7dUsd)}) · files: ${d.recentFileCount}`)
+      if (d.modelsDetected.length > 0) log(`       Models: ${d.modelsDetected.join(', ')}`)
+    }
     return { exitCode: 0 }
   }
 

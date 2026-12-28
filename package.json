@@ -32,6 +32,7 @@
     "ai:sync:all": "bun app/Desktop/SyncAiUsage.ts --all",
     "ai:sync:watch": "bun app/Desktop/SyncAiUsage.ts --all --watch",
     "ai:sync:status": "bun app/Desktop/SyncAiUsage.ts --status",
+    "ai:sync:doctor": "bun app/Desktop/SyncAiUsage.ts --doctor",
     "ai:sync:install": "bun app/Desktop/SyncAiUsage.ts --install-agent",
     "make:tile": "bun app/Commands/MakeTileCommand.ts",
     "prod": "./buddy build",

@@ -1,8 +1,14 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import type { AiUsageBucket } from '../../app/Dashboard/AiProviders'
+import {
+  collectLocalAntigravityUsage,
+  collectLocalClaudeUsage,
+  collectLocalCodexUsage,
+  diagnoseLocalAiCollectors,
+} from '../../app/Dashboard/LocalAiCollectors'
 import { runSyncCli } from '../../app/Desktop/SyncAiUsage'
 import {
   buildLaunchAgentPlist,
@@ -174,5 +180,67 @@ describe('Local AI Sync Config, Multi-Provider Sync & macOS LaunchAgent', () => 
 
     // Repeat uninstall is idempotent
     expect(uninstallLaunchAgent({ plistPath, skipLaunchctl: true }).removed).toBe(false)
+  })
+
+  test('deduplicates Claude streaming rows, Codex cached/repeat totals, parses Antigravity transcript.jsonl, and runs --doctor', async () => {
+    const fakeHome = join(tmpRoot, 'fake-home')
+    const nowIso = new Date().toISOString()
+
+    // 1. Claude streaming chunks with identical requestId -> counted ONCE with max output_tokens
+    const claudeDir = join(fakeHome, '.claude', 'projects', 'demo')
+    mkdirSync(claudeDir, { recursive: true })
+    writeFileSync(join(claudeDir, 'session.jsonl'), [
+      JSON.stringify({ requestId: 'req_1', timestamp: nowIso, message: { id: 'msg_1', model: 'claude-sonnet-4-6', usage: { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 500 } } }),
+      JSON.stringify({ requestId: 'req_1', timestamp: nowIso, message: { id: 'msg_1', model: 'claude-sonnet-4-6', usage: { input_tokens: 1000, output_tokens: 250, cache_read_input_tokens: 500 } } }),
+    ].join('\n'))
+
+    const claudeBuckets = collectLocalClaudeUsage({ homeDir: fakeHome, lookbackHours: 24 })
+    expect(claudeBuckets.length).toBe(1)
+    expect(claudeBuckets[0]?.inputTokens).toBe(1000)
+    expect(claudeBuckets[0]?.outputTokens).toBe(250)
+    expect(claudeBuckets[0]?.cachedTokens).toBe(500)
+    expect(claudeBuckets[0]?.totalTokens).toBe(1750)
+
+    // 2. Codex repeat cumulative total_token_usage & cached_input_tokens inside input_tokens
+    const codexDir = join(fakeHome, '.codex', 'sessions', '2026')
+    mkdirSync(codexDir, { recursive: true })
+    writeFileSync(join(codexDir, 'rollout.jsonl'), [
+      JSON.stringify({ timestamp: nowIso, payload: { model: 'gpt-5-codex', info: { total_token_usage: { total_tokens: 1000 }, last_token_usage: { input_tokens: 800, cached_input_tokens: 600, output_tokens: 200, total_tokens: 1000 } } } }),
+      JSON.stringify({ timestamp: nowIso, payload: { model: 'gpt-5-codex', info: { total_token_usage: { total_tokens: 1000 }, last_token_usage: { input_tokens: 800, cached_input_tokens: 600, output_tokens: 200, total_tokens: 1000 } } } }),
+    ].join('\n'))
+
+    const codexBuckets = collectLocalCodexUsage({ homeDir: fakeHome, lookbackHours: 24 })
+    expect(codexBuckets.length).toBe(1)
+    expect(codexBuckets[0]?.totalTokens).toBe(1000)
+    expect(codexBuckets[0]?.inputTokens).toBe(200)
+    expect(codexBuckets[0]?.cachedTokens).toBe(600)
+    expect(codexBuckets[0]?.outputTokens).toBe(200)
+
+    // 3. Antigravity compact transcript.jsonl parsed; transcript_full.jsonl ignored to prevent double-count
+    const agDir = join(fakeHome, '.gemini', 'antigravity', 'brain', 'conv-1', '.system_generated', 'logs')
+    mkdirSync(agDir, { recursive: true })
+    const agLine = JSON.stringify({ created_at: nowIso, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 4000, output_tokens: 500, cache_read_tokens: 1500 })
+    writeFileSync(join(agDir, 'transcript.jsonl'), `${agLine}\n`)
+    writeFileSync(join(agDir, 'transcript_full.jsonl'), `${agLine}\n`)
+
+    const agBuckets = collectLocalAntigravityUsage({ homeDir: fakeHome, lookbackHours: 24 })
+    expect(agBuckets.length).toBe(1)
+    expect(agBuckets[0]?.model).toBe('gemini-4-neon-high')
+    expect(agBuckets[0]?.totalTokens).toBe(6000)
+
+    // 4. diagnoseLocalAiCollectors & --doctor CLI output
+    const diags = diagnoseLocalAiCollectors({ homeDir: fakeHome })
+    expect(diags.map(d => d.provider)).toEqual(['claude', 'codex', 'gemini'])
+    expect(diags.every(d => d.tokens7d > 0)).toBe(true)
+
+    const doctorLines: string[] = []
+    const docRes = await runSyncCli(['--doctor'], {
+      diagnose: () => diags,
+      log: l => doctorLines.push(l),
+      error: l => doctorLines.push(l),
+    })
+    expect(docRes.exitCode).toBe(0)
+    expect(doctorLines.join('\n')).toContain('[OK] Antigravity / Gemini (gemini)')
+    expect(doctorLines.join('\n')).toContain('gemini-4-neon-high')
   })
 })
