@@ -1190,6 +1190,141 @@ export function syncAiLeaderboardTile(db: Database, boardSlug = 'studio'): { til
   return { tile, leaderboard }
 }
 
+export interface TeamMemberAiDetail {
+  window: '24h' | '7d' | '30d'
+  member: AiLeaderboardMember
+  accounts: Array<{
+    id: number
+    provider: string
+    connectionMode: AiConnectionMode
+    label: string
+    lastSyncStatus: 'pending' | 'ok' | 'error'
+    lastSyncedAt: string | null
+    enabled: boolean
+  }>
+  dailyTrend: AiDailyTrendPoint[]
+  modelBreakdown: Array<AiModelBreakdownEntry & { requestCount: number }>
+  updatedAt: string
+}
+
+export function getTeamMemberAiDetail(
+  db: Database,
+  memberId: number,
+  options?: { window?: '24h' | '7d' | '30d'; now?: Date },
+): TeamMemberAiDetail | null {
+  const window = options?.window ?? '7d'
+  const now = options?.now ?? new Date()
+  const nowMs = now.getTime()
+  const board = buildAiLeaderboard(db, { window, now })
+  const member = board.members.find(m => m.id === memberId)
+  if (!member) return null
+
+  const accounts = listAiAccounts(db, memberId).map(a => ({
+    id: a.id,
+    provider: a.provider,
+    connectionMode: a.connectionMode,
+    label: a.label,
+    lastSyncStatus: a.lastSyncStatus,
+    lastSyncedAt: a.lastSyncedAt,
+    enabled: a.enabled,
+  }))
+
+  const isoWindow = new Date(
+    nowMs - (window === '30d' ? 30 * 86_400_000 : window === '7d' ? 7 * 86_400_000 : 24 * 3_600_000),
+  ).toISOString()
+  const iso14d = new Date(nowMs - 14 * 86_400_000).toISOString()
+  const queryStart = isoWindow < iso14d ? isoWindow : iso14d
+
+  const snaps = db.query(`
+    SELECT provider, model, bucket_start, total_tokens, estimated_cost_usd, request_count
+    FROM ai_usage_snapshots
+    WHERE member_id = ? AND bucket_start >= ?
+  `).all(memberId, queryStart) as Array<{
+    provider: string
+    model: string
+    bucket_start: string
+    total_tokens: number
+    estimated_cost_usd: number
+    request_count: number
+  }>
+
+  const trendDates: string[] = []
+  const trendMap = new Map<string, { tokens: number; cost: number }>()
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(nowMs - i * 86_400_000).toISOString().slice(0, 10)
+    trendDates.push(d)
+    trendMap.set(d, { tokens: 0, cost: 0 })
+  }
+
+  const byModel = new Map<string, { model: string; provider: string; tokens: number; cost: number; requests: number }>()
+  let windowTotalTokens = 0
+
+  for (const s of snaps) {
+    const tokens = Math.max(0, Number(s.total_tokens) || 0)
+    const cost = Math.max(0, Number(s.estimated_cost_usd) || 0)
+    const reqs = Math.max(0, Number(s.request_count) || 0)
+    const dayKey = s.bucket_start.slice(0, 10)
+    const dayEntry = trendMap.get(dayKey)
+    if (dayEntry) {
+      dayEntry.tokens += tokens
+      dayEntry.cost += cost
+    }
+    if (s.bucket_start >= isoWindow) {
+      windowTotalTokens += tokens
+      const modelName = (s.model || '').trim() || getAiProvider(s.provider)?.shortName || s.provider
+      const mk = `${s.provider}::${modelName}`
+      const curr = byModel.get(mk) ?? { model: modelName, provider: s.provider, tokens: 0, cost: 0, requests: 0 }
+      curr.tokens += tokens
+      curr.cost += cost
+      curr.requests += reqs
+      byModel.set(mk, curr)
+    }
+  }
+
+  const peakTokens = Math.max(1, ...trendDates.map(d => trendMap.get(d)?.tokens ?? 0))
+  const dailyTrend: AiDailyTrendPoint[] = trendDates.map((date) => {
+    const entry = trendMap.get(date) ?? { tokens: 0, cost: 0 }
+    const label = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    return {
+      date,
+      label,
+      tokens: formatCompactTokens(entry.tokens),
+      tokensRaw: entry.tokens,
+      cost: formatUsd(entry.cost),
+      costUsd: Math.round(entry.cost * 100) / 100,
+      pct: entry.tokens > 0 ? Math.max(8, Math.round((entry.tokens / peakTokens) * 100)) : 0,
+    }
+  })
+
+  const modelBreakdown = [...byModel.values()]
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, 8)
+    .map((m) => {
+      const meta = getAiProvider(m.provider)
+      return {
+        model: m.model,
+        provider: m.provider,
+        providerName: meta?.shortName ?? m.provider,
+        color: meta?.color ?? '#64D2FF',
+        tokens: formatCompactTokens(m.tokens),
+        tokensRaw: m.tokens,
+        cost: formatUsd(m.cost),
+        costUsd: Math.round(m.cost * 100) / 100,
+        share: windowTotalTokens > 0 ? Math.max(1, Math.round((m.tokens / windowTotalTokens) * 100)) : 0,
+        requestCount: m.requests,
+      }
+    })
+
+  return {
+    window,
+    member,
+    accounts,
+    dailyTrend,
+    modelBreakdown,
+    updatedAt: now.toISOString(),
+  }
+}
+
 // ============================================================================
 // Boards, Tiles, Integrations & Apple TV Pairings
 // ============================================================================

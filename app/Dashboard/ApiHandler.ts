@@ -11,6 +11,7 @@ import {
   parseTextInput,
   readJsonObject,
 } from '@stacksjs/validation/input'
+import { type DigestTarget, formatLeaderboardCsv, sendLeaderboardDigest } from './AiDigest'
 import {
   type AiConnectionMode,
   buildLocalSyncCommand,
@@ -37,6 +38,7 @@ import {
   getBoardBySlug,
   getIntegrationById,
   getIntegrationSecret,
+  getTeamMemberAiDetail,
   importBoardBundle,
   listAiAccounts,
   listBoards,
@@ -552,6 +554,49 @@ export async function handleDashboardApiRequest(
       return json(buildAiLeaderboard(db, { window }))
     }
 
+    if (method === 'GET' && path === '/api/ai-leaderboard/export') {
+      const rawWin = url.searchParams.get('window') ?? '7d'
+      const window = parseEnumInput(rawWin, 'window', ['24h', '7d', '30d'] as const)
+      const rawFmt = (url.searchParams.get('format') || 'csv').toLowerCase()
+      const board = buildAiLeaderboard(db, { window })
+      if (rawFmt === 'json') {
+        return json(board, 200, {
+          'Content-Disposition': `attachment; filename="ai-leaderboard-${window}.json"`,
+        })
+      }
+      const csv = formatLeaderboardCsv(board)
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+          'Content-Disposition': `attachment; filename="ai-leaderboard-${window}.csv"`,
+        },
+      })
+    }
+
+    const memberDetailMatch = /^\/api\/ai-leaderboard\/members\/(\d+)$/i.exec(path)
+    if (method === 'GET' && memberDetailMatch) {
+      const memberId = parsePositiveId(memberDetailMatch[1])
+      const rawWin = url.searchParams.get('window') ?? '7d'
+      const window = parseEnumInput(rawWin, 'window', ['24h', '7d', '30d'] as const)
+      const detail = getTeamMemberAiDetail(db, memberId, { window })
+      return detail ? json(detail) : json({ error: 'Team member not found' }, 404)
+    }
+
+    if (method === 'POST' && path === '/api/ai-leaderboard/digest') {
+      const body = await readJsonObject(req).catch(() => ({} as Record<string, unknown>))
+      const window = body.window !== undefined
+        ? parseEnumInput(body.window, 'window', ['24h', '7d', '30d'] as const)
+        : '7d'
+      const webhookUrl = parseTextInput(body.webhookUrl, 'webhookUrl', false, 512) ?? undefined
+      const target = body.target !== undefined
+        ? parseEnumInput(body.target, 'target', ['slack', 'discord', 'generic'] as const) as DigestTarget
+        : undefined
+      const result = await sendLeaderboardDigest(db, { window, webhookUrl, target })
+      return json(result, result.ok ? 200 : 400)
+    }
+
     if (method === 'POST' && path === '/api/ai-leaderboard/sync') {
       const result = await syncAllCloudAiAccounts(db)
       return json({ ok: true, ...result })
@@ -826,6 +871,11 @@ export async function handleDashboardApiRequest(
       const secret = parseTextInput(body.secret, 'secret', false, 512) ?? undefined
       if (provider === 'calendar' && secret)
         assertSafeUrl(secret.trim(), false)
+      if (provider === 'digest-webhook' && secret) {
+        const parsed = assertSafeUrl(secret.trim(), false)
+        if (parsed.protocol !== 'https:')
+          throw new InputValidationError('Digest webhook URL must use https://')
+      }
       const saved = saveIntegration(db, provider, label, config, secret)
       return json({ ok: true, integration: saved })
     }
@@ -843,6 +893,11 @@ export async function handleDashboardApiRequest(
       const existing = getIntegrationById(db, integrationId)
       if (!existing) return json({ error: 'Integration not found' }, 404)
       const secret = getIntegrationSecret(db, existing.provider)
+
+      if (existing.provider === 'digest-webhook') {
+        const result = await sendLeaderboardDigest(db, { window: '24h' })
+        return json(result)
+      }
 
       if (existing.provider === 'webhook') {
         if (!secret) {
