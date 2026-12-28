@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { compileNativeBundle } from '@stacksjs/stx/native'
 import { mountNativeScreen, unmountAllNativeScreens } from '@stacksjs/stx/native/testing'
+import { buildTvosBundle } from '../../app/Commands/BuildTvosCommand'
 import { handleDashboardApiRequest } from '../../app/Dashboard/ApiHandler'
 import { openDashboardDb, seedDashboardDatabase } from '../../app/Dashboard/Database'
 
@@ -202,5 +203,14 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     expect(pkg.scripts['build:mobile']).toBeDefined()
     expect(pkg.scripts['dev:android']).toBeDefined()
     expect(pkg.scripts['build:android']).toBeDefined()
+    expect(pkg.scripts['build:tvos']).toBe('bun app/Commands/BuildTvosCommand.ts')
+    expect(pkg.scripts['dev:tvos']).toBe('bun app/Commands/BuildTvosCommand.ts --watch')
+
+    const tvBuilt = await buildTvosBundle(ROOT)
+    expect(tvBuilt.diagnostics).toEqual([])
+    expect(tvBuilt.screens).toEqual(['TV', 'TVPairing'])
+    expect(tvBuilt.bytes).toBeGreaterThan(50_000)
+    expect(existsSync(tvBuilt.bundlePath)).toBe(true)
+    expect(existsSync(tvBuilt.manifestPath)).toBe(true)
   })
 })

@@ -63,11 +63,11 @@ Open `http://localhost:3000` for the wallboard and `http://localhost:3000/settin
 |---|---|
 | `./buddy dev` | Run the Web wallboard and API server |
 | `./buddy dev:desktop` | Launch the native macOS AppKit desktop app with HMR |
-| `./buddy dev:mobile` | Build and launch the native iOS mobile app in Simulator |
-| `./buddy dev:tvos` | Build and launch the native Apple TV (tvOS) app |
+| `./buddy dev:mobile` | Build and launch the native iOS & Android mobile apps |
+| `bun run dev:tvos` | Watch and rebuild the Apple TV (tvOS) native STX screen bundle |
 | `./buddy build:desktop` | Build the production macOS `.app` bundle |
 | `./buddy build:mobile` | Build both native iOS & Android mobile projects (`./buddy build:ios` / `./buddy build:android`) |
-| `./buddy build:tvos` | Build the tvOS `.app`, `CraftLayout.xcframework`, `.brandassets`, and `TopShelf.appex` |
+| `bun run build:tvos` | Compile the Apple TV (tvOS) native STX bundle (`TV`, `TVPairing`) & manifest |
 | `bun run ai:sync -- ... --save` | Push local aggregate Claude / Codex / Antigravity token counts & save (`0600`) |
 | `bun run ai:sync:watch` | Continuously sync all saved local AI providers (`bun run ai:sync:install` for macOS LaunchAgent) |
 | `bun run make:tile MyMetric` | Scaffold a new custom tile component and registry entry |
