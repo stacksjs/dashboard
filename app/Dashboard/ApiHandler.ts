@@ -29,6 +29,7 @@ import {
   createBoard,
   createTeamMember,
   deleteAiAccount,
+  deleteBoard,
   deleteIntegration,
   deleteTeamMember,
   getAiAccountById,
@@ -63,12 +64,13 @@ import { resolveBoardTheme } from './SolarTheme'
 import { tileBus } from './TileBus'
 import { listTileDefinitions, refreshBoardTiles, refreshTileByKey } from './TileRegistry'
 
-function json(data: unknown, status = 200): Response {
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'private, no-store',
+      ...(extraHeaders ?? {}),
     },
   })
 }
@@ -145,7 +147,7 @@ function extractAdminToken(req: Request): string {
 }
 
 function requiresAdminToken(method: string, path: string): boolean {
-  if (path === '/api/health') return false
+  if (path === '/api/health' || path === '/api/auth/session') return false
   if (method === 'POST' && path === '/api/tv/pair/start') return false
   if (method === 'GET' && /^\/api\/tv\/pair\/[A-Za-z0-9-]+\/status$/i.test(path)) return false
   if (method === 'POST' && /^\/api\/ai-accounts\/\d+\/usage$/i.test(path)) return false
@@ -255,6 +257,39 @@ export async function handleDashboardApiRequest(
         authRequired: Boolean(configuredAdminToken),
         timestamp: new Date().toISOString(),
       })
+    }
+
+    if (path === '/api/auth/session') {
+      const isHttps = url.protocol === 'https:'
+      const cookieBase = `HttpOnly; SameSite=Lax; Path=/${isHttps ? '; Secure' : ''}`
+      if (method === 'GET') {
+        const presented = extractAdminToken(req)
+        const authenticated = !configuredAdminToken
+          || (Boolean(presented) && verifyTokenHash(presented, sha256Hex(configuredAdminToken)))
+        return json({ authRequired: Boolean(configuredAdminToken), authenticated })
+      }
+      if (method === 'POST') {
+        if (!configuredAdminToken) {
+          return json({ ok: true, authRequired: false, authenticated: true })
+        }
+        const body = await readJsonObject(req)
+        const token = parseTextInput(body.token, 'token', true, 512)!
+        if (!verifyTokenHash(token, sha256Hex(configuredAdminToken))) {
+          return json({ error: 'Invalid DASHBOARD_API_TOKEN' }, 401)
+        }
+        return json(
+          { ok: true, authRequired: true, authenticated: true },
+          200,
+          { 'Set-Cookie': `dashboard_api_token=${encodeURIComponent(token)}; ${cookieBase}; Max-Age=2592000` },
+        )
+      }
+      if (method === 'DELETE') {
+        return json(
+          { ok: true, authRequired: Boolean(configuredAdminToken), authenticated: !configuredAdminToken },
+          200,
+          { 'Set-Cookie': `dashboard_api_token=; ${cookieBase}; Max-Age=0` },
+        )
+      }
     }
 
     if (configuredAdminToken && requiresAdminToken(method, path)) {
@@ -594,6 +629,15 @@ export async function handleDashboardApiRequest(
       }
       const updated = getBoardBySlug(db, slug)
       return updated ? json(updated) : json({ error: 'Board not found' }, 404)
+    }
+
+    if (method === 'DELETE' && boardMatch) {
+      const slug = boardMatch[1]!
+      const res = deleteBoard(db, slug)
+      if (!res.removed) {
+        return json({ error: res.error || 'Could not delete board' }, res.error === 'Board not found.' ? 404 : 400)
+      }
+      return json({ ok: true, slug })
     }
 
     if (method === 'POST' && path === '/api/boards') {

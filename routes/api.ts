@@ -2,11 +2,15 @@ import { route } from '@stacksjs/router'
 import { handleDashboardApiRequest } from '../app/Dashboard/ApiHandler'
 
 route.get('/health', req => handleDashboardApiRequest(req))
+route.get('/auth/session', req => handleDashboardApiRequest(req))
+route.post('/auth/session', req => handleDashboardApiRequest(req))
+route.delete('/auth/session', req => handleDashboardApiRequest(req))
 route.get('/tile-definitions', req => handleDashboardApiRequest(req))
 route.get('/boards', req => handleDashboardApiRequest(req))
 route.post('/boards', req => handleDashboardApiRequest(req))
 route.get('/boards/:slug', req => handleDashboardApiRequest(req))
 route.patch('/boards/:slug', req => handleDashboardApiRequest(req))
+route.delete('/boards/:slug', req => handleDashboardApiRequest(req))
 route.get('/boards/:slug/stream', req => handleDashboardApiRequest(req))
 route.post('/boards/:slug/refresh', req => handleDashboardApiRequest(req))
 route.post('/boards/:slug/tiles', req => handleDashboardApiRequest(req))

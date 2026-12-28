@@ -1375,6 +1375,14 @@ export function createBoard(
   return mapBoard(row)
 }
 
+export function deleteBoard(db: Database, slug: string): { removed: boolean; error?: string } {
+  const row = db.query('SELECT id, is_default FROM boards WHERE slug = ?').get(slug.trim().toLowerCase()) as { id: number; is_default: number } | null
+  if (!row) return { removed: false, error: 'Board not found.' }
+  if (row.is_default) return { removed: false, error: 'Cannot delete the default board.' }
+  db.query('DELETE FROM boards WHERE id = ?').run(row.id)
+  return { removed: true }
+}
+
 function mapIntegration(row: Record<string, any>): IntegrationRecord {
   let secretHint = ''
   if (row.secret_ciphertext) {
