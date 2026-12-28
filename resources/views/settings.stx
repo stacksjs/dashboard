@@ -41,12 +41,27 @@ interface TeamMemberItem {
   accounts: AiAccountItem[]
 }
 
+interface SavedIntegrationItem {
+  id: number
+  provider: string
+  label: string
+  config: Record<string, unknown>
+  hasSecret: boolean
+  secretHint: string
+  enabled: boolean
+  lastSyncedAt: string | null
+  lastError: string | null
+}
+
 const selectedBoard = state('studio')
 const themeMode = state<'auto' | 'dark' | 'light' | 'device'>('auto')
 const rotationSec = state(0)
 const provider = state('github')
 const providerLabel = state('GitHub Token')
+const providerUrl = state('')
 const providerSecret = state('')
+const savedIntegrations = state<SavedIntegrationItem[]>([])
+const busyIntegrationId = state<number | null>(null)
 const tvCode = state('')
 const notice = state('')
 const noticeError = state(false)
@@ -96,9 +111,10 @@ function setStatus(msg: string, isErr = false): void {
 
 async function loadTeamAndAccounts(): Promise<void> {
   try {
-    const [mRes, aRes] = await Promise.all([
+    const [mRes, aRes, iRes] = await Promise.all([
       dashboardApiFetch('/api/team-members'),
       dashboardApiFetch('/api/ai-accounts'),
+      dashboardApiFetch('/api/integrations'),
     ])
     if (mRes.ok) {
       const mData = await mRes.json() as { members: TeamMemberItem[] }
@@ -110,6 +126,10 @@ async function loadTeamAndAccounts(): Promise<void> {
     if (aRes.ok) {
       const aData = await aRes.json() as { accounts: AiAccountItem[] }
       aiAccounts.set(aData.accounts ?? [])
+    }
+    if (iRes.ok) {
+      const iData = await iRes.json() as { integrations: SavedIntegrationItem[] }
+      savedIntegrations.set(iData.integrations ?? [])
     }
   }
   catch {}
@@ -263,13 +283,55 @@ async function saveBoardTheme(): Promise<void> {
 
 async function saveIntegrationSecret(): Promise<void> {
   setStatus('')
+  const url = providerUrl().trim()
   const res = await dashboardApiFetch('/api/integrations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: provider(), label: providerLabel(), secret: providerSecret() }),
+    body: JSON.stringify({
+      provider: provider(),
+      label: providerLabel().trim() || provider(),
+      config: url ? { url } : {},
+      secret: providerSecret().trim() || undefined,
+    }),
   })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok) {
+    setStatus(data.error || 'Failed to save integration.', true)
+    return
+  }
   providerSecret.set('')
-  setStatus(res.ok ? 'Integration saved & encrypted with AES-256-GCM.' : 'Failed to save integration.', !res.ok)
+  providerUrl.set('')
+  await loadTeamAndAccounts()
+  setStatus('Integration saved & encrypted with AES-256-GCM.')
+}
+
+async function testSavedIntegration(integrationId: number): Promise<void> {
+  busyIntegrationId.set(integrationId)
+  setStatus('')
+  try {
+    const res = await dashboardApiFetch(`/api/integrations/${integrationId}/test`, { method: 'POST' })
+    const data = await res.json() as { ok?: boolean; message?: string; error?: string }
+    await loadTeamAndAccounts()
+    setStatus(data.message || data.error || (data.ok ? 'Integration verified.' : 'Verification failed.'), !data.ok)
+  }
+  finally {
+    busyIntegrationId.set(null)
+  }
+}
+
+async function deleteSavedIntegration(integrationId: number): Promise<void> {
+  busyIntegrationId.set(integrationId)
+  setStatus('')
+  try {
+    const res = await dashboardApiFetch(`/api/integrations/${integrationId}`, { method: 'DELETE' })
+    if (res.ok) {
+      await loadTeamAndAccounts()
+      setStatus('Integration removed.')
+    }
+  }
+  finally {
+    busyIntegrationId.set(null)
+  }
 }
 
 async function confirmTv(): Promise<void> {
@@ -447,7 +509,7 @@ onMount(() => {
             <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Copy Command</button>
           </div>
           <pre class="overflow-x-auto p-3 break-all font-mono text-[11px] text-white whitespace-pre-wrap bg-black/55 border border-white/10 rounded-xl" :text="generatedSyncCmd()"></pre>
-          <span class="text-[11px] text-white/65">Reads only local aggregate token &amp; session counters from your CLI telemetry directory. Prompt text is never read or uploaded.</span>
+          <span class="text-[11px] text-white/65">Saves your token locally (<code class="font-mono text-white/90">0600</code>) and syncs aggregate counts only — prompt text is never read. Run <code class="font-mono text-white/90">bun run ai:sync:install</code> (macOS LaunchAgent) or <code class="font-mono text-white/90">bun run ai:sync:watch</code> to keep every provider updating automatically.</span>
         </div>
 
         {{-- Connected Accounts List for Selected Member --}}
@@ -531,6 +593,8 @@ onMount(() => {
             <select x-model="provider" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
               <option value="github">GitHub API Token</option>
               <option value="calendar">Calendar ICS / CalDAV URL</option>
+              <option value="analytics-hq">AnalyticsHQ JSON Endpoint</option>
+              <option value="log-hq">LogHQ JSON Endpoint</option>
               <option value="music">Spotify / Last.fm Token</option>
               <option value="webhook">Inbound Webhook Bearer Token</option>
             </select>
@@ -539,11 +603,37 @@ onMount(() => {
             <span>Label</span>
             <input x-model.trim="providerLabel" placeholder="GitHub Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
+          <label :if="provider() === 'analytics-hq' || provider() === 'log-hq'" class="flex flex-col gap-1.5 text-slate-400 text-xs">
+            <span>Endpoint URL (<code class="font-mono text-white/80">https://</code>)</span>
+            <input x-model.trim="providerUrl" placeholder="https://api.example.com/metrics" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+          </label>
           <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
-            <span>Secret (AES-256-GCM at rest)</span>
-            <input x-model.trim="providerSecret" type="password" placeholder="Secret / API Token" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
+            <span>Secret / Feed URL (AES-256-GCM at rest)</span>
+            <input x-model.trim="providerSecret" type="password" placeholder="Secret, API Token, or ICS Feed URL" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
           <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Encrypt &amp; save</button>
+
+          <div :if="savedIntegrations().length > 0" class="flex flex-col gap-2 pt-2 border-t border-white/10">
+            <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Saved Integrations</span>
+            <template :for="item in savedIntegrations()">
+              <div class="flex flex-wrap gap-2 items-center justify-between px-3 py-2 rounded-xl dash-well">
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <div class="flex gap-2 items-center">
+                    <span class="font-semibold text-white text-xs" :text="item.label"></span>
+                    <span class="px-1.5 py-0.5 font-mono text-[10px] text-white/75 uppercase bg-white/10 rounded-full" :text="item.provider"></span>
+                  </div>
+                  <span class="font-mono text-[10px] text-white/50">
+                    <span :if="item.secretHint" :text="`Secret ${item.secretHint}`"></span>
+                    <span :if="item.lastError" class="text-[#FF453A]" :text="` · ${item.lastError}`"></span>
+                  </span>
+                </div>
+                <div class="flex gap-1.5 items-center">
+                  <button type="button" @click="testSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[11px] text-white bg-white/10 hover:bg-white/20 rounded-lg">Test</button>
+                  <button type="button" @click="deleteSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[#FF453A] text-[11px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-lg">Remove</button>
+                </div>
+              </div>
+            </template>
+          </div>
         </section>
 
         <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">

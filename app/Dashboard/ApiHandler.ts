@@ -26,16 +26,21 @@ import {
   createAiAccount,
   createTeamMember,
   deleteAiAccount,
+  deleteIntegration,
   deleteTeamMember,
   getAiAccountById,
   getBoardBySlug,
+  getIntegrationById,
+  getIntegrationSecret,
   listAiAccounts,
   listBoards,
+  listIntegrations,
   listTeamMembers,
   openDashboardDb,
   pollDevicePairing,
   putTileData,
   recordAiUsageSnapshots,
+  recordIntegrationSyncStatus,
   recordTileSnapshot,
   rotateAiAccountIngestToken,
   saveIntegration,
@@ -47,7 +52,9 @@ import {
   updateTilePosition,
   verifyAiAccountIngestToken,
 } from './Database'
-import { assertSafeUrl } from './SafeFetch'
+import { extractUpcomingCalendarEvents } from './IcsParser'
+import { assertSafeUrl, safeFetchText } from './SafeFetch'
+import { sha256Hex, verifyTokenHash } from './SecretCipher'
 import { resolveBoardTheme } from './SolarTheme'
 import { tileBus } from './TileBus'
 import { listTileDefinitions, refreshBoardTiles, refreshTileByKey } from './TileRegistry'
@@ -565,6 +572,13 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
     // Webhook Ingest: POST /api/tiles/:key/push
     const webhookMatch = /^\/api\/tiles\/([a-z0-9-]+)\/push$/i.exec(path)
     if (method === 'POST' && webhookMatch) {
+      const configuredWebhookSecret = getIntegrationSecret(db, 'webhook')
+      if (configuredWebhookSecret) {
+        const presented = extractBearerToken(req)
+        if (!presented || !verifyTokenHash(presented, sha256Hex(configuredWebhookSecret))) {
+          return json({ error: 'Invalid or missing webhook bearer token' }, 401)
+        }
+      }
       const tileKey = webhookMatch[1]!
       const body = await readJsonObject(req)
       const boardSlug = parseTextInput(body.board, 'board', false, 64) ?? 'studio'
@@ -581,16 +595,130 @@ export async function handleDashboardApiRequest(req: Request, dbInstance?: Datab
       return json({ ok: true, tile })
     }
 
+    if (method === 'GET' && path === '/api/integrations') {
+      return json({ integrations: listIntegrations(db) })
+    }
+
     if (method === 'POST' && path === '/api/integrations') {
       const body = await readJsonObject(req)
-      const provider = parseTextInput(body.provider, 'provider', true, 64)!
+      const provider = parseTextInput(body.provider, 'provider', true, 64)!.toLowerCase()
       const label = parseTextInput(body.label, 'label', true, 120)!
       const config = body.config !== undefined ? parseObjectInput(body.config, 'config') : {}
       if (typeof config.url === 'string' && config.url.trim())
         assertSafeUrl(config.url.trim(), false)
       const secret = parseTextInput(body.secret, 'secret', false, 512) ?? undefined
+      if (provider === 'calendar' && secret)
+        assertSafeUrl(secret.trim(), false)
       const saved = saveIntegration(db, provider, label, config, secret)
       return json({ ok: true, integration: saved })
+    }
+
+    const integrationIdMatch = /^\/api\/integrations\/(\d+)$/i.exec(path)
+    if (method === 'DELETE' && integrationIdMatch) {
+      const integrationId = parsePositiveId(integrationIdMatch[1])
+      const removed = deleteIntegration(db, integrationId)
+      return removed ? json({ ok: true }) : json({ error: 'Integration not found' }, 404)
+    }
+
+    const integrationTestMatch = /^\/api\/integrations\/(\d+)\/test$/i.exec(path)
+    if (method === 'POST' && integrationTestMatch) {
+      const integrationId = parsePositiveId(integrationTestMatch[1])
+      const existing = getIntegrationById(db, integrationId)
+      if (!existing) return json({ error: 'Integration not found' }, 404)
+      const secret = getIntegrationSecret(db, existing.provider)
+
+      if (existing.provider === 'webhook') {
+        if (!secret) {
+          recordIntegrationSyncStatus(db, integrationId, 'No webhook bearer token configured.')
+          return json({ ok: false, message: 'No webhook bearer token configured.' })
+        }
+        recordIntegrationSyncStatus(db, integrationId, null)
+        return json({ ok: true, message: 'Inbound webhook bearer protection is active on POST /api/tiles/:key/push.' })
+      }
+
+      if (existing.provider === 'github') {
+        if (!secret) {
+          recordIntegrationSyncStatus(db, integrationId, 'Missing GitHub API token.')
+          return json({ ok: false, message: 'Missing GitHub API token.' })
+        }
+        try {
+          const res = await safeFetchText('https://api.github.com/rate_limit', {
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'stacks-dashboard',
+              'Authorization': `Bearer ${secret}`,
+            },
+            timeoutMs: 6000,
+          })
+          if (!res.ok) {
+            const msg = `GitHub API returned HTTP ${res.status}`
+            recordIntegrationSyncStatus(db, integrationId, msg)
+            return json({ ok: false, message: msg })
+          }
+          const parsed = JSON.parse(res.body) as { rate?: { remaining?: number; limit?: number } }
+          recordIntegrationSyncStatus(db, integrationId, null)
+          return json({
+            ok: true,
+            message: `GitHub token verified (${parsed.rate?.remaining ?? '?'}/${parsed.rate?.limit ?? '?'} rate limit remaining).`,
+          })
+        }
+        catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          recordIntegrationSyncStatus(db, integrationId, msg)
+          return json({ ok: false, message: msg })
+        }
+      }
+
+      if (existing.provider === 'calendar') {
+        const icsUrl = (secret || (typeof existing.config.url === 'string' ? existing.config.url : '')).trim()
+        if (!icsUrl) {
+          recordIntegrationSyncStatus(db, integrationId, 'Missing ICS / CalDAV URL.')
+          return json({ ok: false, message: 'Missing ICS / CalDAV URL.' })
+        }
+        try {
+          const res = await safeFetchText(icsUrl, { headers: { Accept: 'text/calendar, text/plain' }, timeoutMs: 6000 })
+          if (!res.ok) {
+            const msg = `Calendar feed returned HTTP ${res.status}`
+            recordIntegrationSyncStatus(db, integrationId, msg)
+            return json({ ok: false, message: msg })
+          }
+          const events = extractUpcomingCalendarEvents(res.body, new Date(), 10)
+          recordIntegrationSyncStatus(db, integrationId, null)
+          return json({ ok: true, eventCount: events.length, message: `ICS feed verified (${events.length} upcoming event(s)).` })
+        }
+        catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          recordIntegrationSyncStatus(db, integrationId, msg)
+          return json({ ok: false, message: msg })
+        }
+      }
+
+      if (typeof existing.config.url === 'string' && existing.config.url.trim()) {
+        try {
+          const res = await safeFetchText(existing.config.url.trim(), {
+            headers: {
+              Accept: 'application/json',
+              ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
+            },
+            timeoutMs: 6000,
+          })
+          if (!res.ok) {
+            const msg = `Endpoint returned HTTP ${res.status}`
+            recordIntegrationSyncStatus(db, integrationId, msg)
+            return json({ ok: false, message: msg })
+          }
+          recordIntegrationSyncStatus(db, integrationId, null)
+          return json({ ok: true, message: `Endpoint verified (${res.durationMs}ms).` })
+        }
+        catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          recordIntegrationSyncStatus(db, integrationId, msg)
+          return json({ ok: false, message: msg })
+        }
+      }
+
+      recordIntegrationSyncStatus(db, integrationId, null)
+      return json({ ok: true, message: existing.hasSecret ? 'Encrypted secret is stored cleanly.' : 'Integration configuration saved.' })
     }
 
     // Apple TV / Mobile Zero-Typing 6-Digit Pairing

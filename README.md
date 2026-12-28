@@ -66,9 +66,10 @@ Open `http://localhost:3000` for the wallboard and `http://localhost:3000/settin
 | `./buddy dev:mobile` | Build and launch the native iOS mobile app in Simulator |
 | `./buddy dev:tvos` | Build and launch the native Apple TV (tvOS) app |
 | `./buddy build:desktop` | Build the production macOS `.app` bundle |
-| `./buddy build:ios` | Build the native iOS mobile project & compiled screen bundle (`bun run build:mobile`) |
+| `./buddy build:mobile` | Build both native iOS & Android mobile projects (`./buddy build:ios` / `./buddy build:android`) |
 | `./buddy build:tvos` | Build the tvOS `.app`, `CraftLayout.xcframework`, `.brandassets`, and `TopShelf.appex` |
-| `bun run ai:sync -- ...` | Push local aggregate Claude / Codex / Antigravity token counts (never prompts) |
+| `bun run ai:sync -- ... --save` | Push local aggregate Claude / Codex / Antigravity token counts & save (`0600`) |
+| `bun run ai:sync:watch` | Continuously sync all saved local AI providers (`bun run ai:sync:install` for macOS LaunchAgent) |
 | `bun run make:tile MyMetric` | Scaffold a new custom tile component and registry entry |
 | `./buddy test` | Run the unit and API test suite |
 | `./buddy lint` | Lint with Pickier (`./buddy lint:fix` to auto-fix) |
@@ -96,15 +97,17 @@ app/
     AiProviders.ts     # Extensible Claude, Codex/ChatGPT & Antigravity/Gemini registry + Cloud Admin pollers
     AiSyncService.ts   # Credential verification, Cloud API sync & opt-in local collector runner
     LocalAiCollectors.ts # Privacy-first aggregate local CLI token collectors (never reads prompts)
-    TileRegistry.ts    # Live fetchers (Open-Meteo, 665+ org npm packages, 15 GitHub orgs, uptime, AI usage)
-    ApiHandler.ts      # Validated REST + SSE (/api/boards/:slug/stream) + AI accounts/leaderboard + pairing
+    TileRegistry.ts    # Live fetchers (Open-Meteo, npm downloads, GitHub, ICS Calendar, uptime, AI usage)
+    IcsParser.ts       # Zero-dependency RFC 5545 ICS calendar feed parser
+    ApiHandler.ts      # Validated REST + SSE (/api/boards/:slug/stream) + AI accounts, integrations & pairing
     GridPosition.ts    # Spatie coordinate parser (a1:b2) & collision detection
     SolarTheme.ts      # NOAA sunrise/sunset automatic dark/light calculation
     SecretCipher.ts    # AES-256-GCM integration & AI secret encryption + ingest tokens
     SafeFetch.ts       # SSRF-safe HTTP client with timeout & size bounds
   Desktop/
     Agent.ts           # Embedded Bun API agent + opt-in local AI collector for macOS desktop builds
-    SyncAiUsage.ts     # One-line CLI usage sync helper (`bun run ai:sync`)
+    SyncConfig.ts      # Mode-0600 local sync profile (~/.config/stacks-dashboard/sync.json) & macOS LaunchAgent
+    SyncAiUsage.ts     # Local AI CLI sync (`--save`, `--all`, `--watch`, `--status`, `--install-agent`)
   Commands/            # Custom Buddy commands (make:tile)
 resources/
   components/Dashboard/
