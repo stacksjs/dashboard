@@ -1275,6 +1275,208 @@ export function updateTilePosition(db: Database, tileId: number, position: strin
   return { tile }
 }
 
+export function updateTile(
+  db: Database,
+  tileId: number,
+  patch: {
+    title?: string
+    position?: string
+    refreshIntervalSeconds?: number
+    settings?: Record<string, unknown>
+  },
+): { tile?: TileRecord; collisions?: Array<{ a: string; b: string; cell: string }> } {
+  const existing = db.query('SELECT t.*, b.slug, b.columns, b.rows FROM tiles t JOIN boards b ON b.id = t.board_id WHERE t.id = ?').get(tileId) as Record<string, any> | null
+  if (!existing) throw new Error(`Tile ${tileId} not found.`)
+
+  const nextPos = patch.position !== undefined ? patch.position.trim().toLowerCase() : String(existing.position)
+  if (patch.position !== undefined) {
+    parseGridPosition(nextPos)
+    const siblings = db.query('SELECT id, position FROM tiles WHERE board_id = ? AND is_visible = 1').all(existing.board_id) as Array<{ id: number; position: string }>
+    const candidate = siblings.map(s => ({ id: s.id, position: s.id === tileId ? nextPos : s.position }))
+    const collisions = detectGridCollisions(candidate, Number(existing.columns), Number(existing.rows))
+    if (collisions.length > 0) return { collisions }
+  }
+
+  const nextTitle = patch.title !== undefined ? patch.title.trim() : String(existing.title)
+  const nextInterval = patch.refreshIntervalSeconds !== undefined
+    ? Math.max(15, Math.min(86_400, Math.round(patch.refreshIntervalSeconds)))
+    : Number(existing.refresh_interval_seconds)
+  const nextSettings = patch.settings !== undefined
+    ? JSON.stringify(patch.settings)
+    : String(existing.settings_json || '{}')
+
+  const now = new Date().toISOString()
+  db.query(`
+    UPDATE tiles
+    SET title = ?, position = ?, refresh_interval_seconds = ?, settings_json = ?, revision = revision + 1, updated_at = ?
+    WHERE id = ?
+  `).run(nextTitle, nextPos, nextInterval, nextSettings, now, tileId)
+
+  const row = db.query('SELECT * FROM tiles WHERE id = ?').get(tileId) as Record<string, any>
+  const tile = mapTile(row)
+  tileBus.publish({ type: 'board.updated', boardSlug: String(existing.slug), tileKey: tile.tileKey, revision: tile.revision, payload: tile, timestamp: now })
+  return { tile }
+}
+
+export interface BoardExportBundle {
+  version: 1
+  exportedAt: string
+  board: {
+    slug: string
+    name: string
+    description: string
+    columns: number
+    rows: number
+    theme: 'light' | 'dark' | 'device' | 'auto'
+    autoThemeLat: number
+    autoThemeLng: number
+    rotationSeconds: number
+  }
+  tiles: Array<{
+    tileKey: string
+    type: string
+    title: string
+    position: string
+    settings: Record<string, unknown>
+    refreshIntervalSeconds: number
+  }>
+}
+
+export function exportBoardBundle(db: Database, slug: string): BoardExportBundle | null {
+  const board = getBoardBySlug(db, slug)
+  if (!board) return null
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    board: {
+      slug: board.slug,
+      name: board.name,
+      description: board.description,
+      columns: board.columns,
+      rows: board.rows,
+      theme: board.theme,
+      autoThemeLat: board.autoThemeLat,
+      autoThemeLng: board.autoThemeLng,
+      rotationSeconds: board.rotationSeconds,
+    },
+    tiles: board.tiles.map(t => ({
+      tileKey: t.tileKey,
+      type: t.type,
+      title: t.title,
+      position: t.position,
+      settings: t.settings,
+      refreshIntervalSeconds: t.refreshIntervalSeconds,
+    })),
+  }
+}
+
+export function importBoardBundle(
+  db: Database,
+  bundle: {
+    board: {
+      slug?: string
+      name: string
+      description?: string
+      columns?: number
+      rows?: number
+      theme?: 'light' | 'dark' | 'device' | 'auto'
+      autoThemeLat?: number
+      autoThemeLng?: number
+      rotationSeconds?: number
+    }
+    tiles: Array<{
+      tileKey?: string
+      type: string
+      title: string
+      position: string
+      settings?: Record<string, unknown>
+      refreshIntervalSeconds?: number
+    }>
+  },
+  options?: { slugOverride?: string },
+): { board?: BoardRecord; tileCount?: number; collisions?: Array<{ a: string; b: string; cell: string }> } {
+  const columns = Math.max(1, Math.min(12, Math.round(bundle.board.columns ?? 5)))
+  const rows = Math.max(1, Math.min(12, Math.round(bundle.board.rows ?? 4)))
+
+  for (const t of bundle.tiles) parseGridPosition(t.position)
+  const collisions = detectGridCollisions(
+    bundle.tiles.map((t, idx) => ({ id: t.tileKey || `tile-${idx}`, position: t.position })),
+    columns,
+    rows,
+  )
+  if (collisions.length > 0) return { collisions }
+
+  const explicitSlug = options?.slugOverride ? slugify(options.slugOverride) : ''
+  const baseSlug = explicitSlug || slugify(bundle.board.slug || bundle.board.name) || 'imported-board'
+  let finalSlug = baseSlug
+  if (explicitSlug) {
+    if (db.query('SELECT 1 FROM boards WHERE slug = ?').get(finalSlug))
+      throw new Error(`Board "${finalSlug}" already exists.`)
+  }
+  else {
+    let suffix = 2
+    while (db.query('SELECT 1 FROM boards WHERE slug = ?').get(finalSlug)) {
+      finalSlug = `${baseSlug}-${suffix++}`
+    }
+  }
+
+  const now = new Date().toISOString()
+  const maxOrder = (db.query('SELECT COALESCE(MAX(sort_order), 0) as m FROM boards').get() as { m: number }).m
+  db.exec('BEGIN')
+  try {
+    const boardRow = db.query(`
+      INSERT INTO boards (slug, name, description, columns, rows, theme, auto_theme_lat, auto_theme_lng, rotation_seconds, is_default, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      RETURNING *
+    `).get(
+      finalSlug,
+      bundle.board.name.trim(),
+      (bundle.board.description ?? '').trim(),
+      columns,
+      rows,
+      bundle.board.theme ?? 'dark',
+      Number.isFinite(bundle.board.autoThemeLat) ? bundle.board.autoThemeLat! : 34.0522,
+      Number.isFinite(bundle.board.autoThemeLng) ? bundle.board.autoThemeLng! : -118.2437,
+      Math.max(0, Math.min(86_400, Math.round(bundle.board.rotationSeconds ?? 0))),
+      maxOrder + 1,
+      now,
+    ) as Record<string, any>
+
+    const usedKeys = new Set<string>()
+    const insertTile = db.query(`
+      INSERT INTO tiles (board_id, tile_key, type, title, position, data_json, settings_json, refresh_interval_seconds, status, last_fetched_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 'ok', ?, ?)
+    `)
+
+    for (const t of bundle.tiles) {
+      const baseKey = slugify(t.tileKey || t.title || t.type) || 'tile'
+      let key = baseKey
+      let n = 2
+      while (usedKeys.has(key)) key = `${baseKey}-${n++}`
+      usedKeys.add(key)
+      const interval = Math.max(15, Math.min(86_400, Math.round(t.refreshIntervalSeconds ?? 60)))
+      insertTile.run(
+        boardRow.id,
+        key,
+        t.type.trim(),
+        t.title.trim(),
+        t.position.trim().toLowerCase(),
+        JSON.stringify(t.settings ?? {}),
+        interval,
+        now,
+        now,
+      )
+    }
+
+    db.exec('COMMIT')
+    return { board: mapBoard(boardRow), tileCount: bundle.tiles.length }
+  }
+  catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
 export function addTileToBoard(
   db: Database,
   boardSlug: string,

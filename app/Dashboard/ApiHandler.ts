@@ -32,10 +32,12 @@ import {
   deleteBoard,
   deleteIntegration,
   deleteTeamMember,
+  exportBoardBundle,
   getAiAccountById,
   getBoardBySlug,
   getIntegrationById,
   getIntegrationSecret,
+  importBoardBundle,
   listAiAccounts,
   listBoards,
   listIntegrations,
@@ -54,6 +56,7 @@ import {
   syncAiLeaderboardTile,
   updateAiAccount,
   updateTeamMember,
+  updateTile,
   updateTilePosition,
   verifyAiAccountIngestToken,
 } from './Database'
@@ -92,6 +95,21 @@ function validateAccentColor(raw: string | null): string | undefined {
   if (!/^#[0-9a-f]{6}$/i.test(trimmed))
     throw new InputValidationError('accentColor must be a #RRGGBB hex color')
   return trimmed
+}
+
+function validateTileSettings(raw: unknown): Record<string, unknown> {
+  const settings = parseObjectInput(raw, 'settings')
+  for (const key of ['url', 'icsUrl', 'endpoint'] as const) {
+    if (typeof settings[key] === 'string' && settings[key].trim()) {
+      assertSafeUrl(settings[key].trim(), false)
+    }
+  }
+  if (Array.isArray(settings.urls)) {
+    for (const u of settings.urls) {
+      if (typeof u === 'string' && u.trim()) assertSafeUrl(u.trim(), false)
+    }
+  }
+  return settings
 }
 
 function validateAiAccountConfig(provider: string, rawConfig: unknown): Record<string, unknown> {
@@ -640,6 +658,54 @@ export async function handleDashboardApiRequest(
       return json({ ok: true, slug })
     }
 
+    if (method === 'POST' && path === '/api/boards/import') {
+      const body = await readJsonObject(req)
+      const boardObj = parseObjectInput(body.board, 'board')
+      const name = parseTextInput(boardObj.name, 'board.name', true, 120)!
+      const slug = parseTextInput(boardObj.slug, 'board.slug', false, 64) ?? undefined
+      const description = parseTextInput(boardObj.description, 'board.description', false, 240) ?? ''
+      const columns = parseNumberInput(boardObj.columns, 'board.columns', 1, 12, true) ?? 5
+      const rows = parseNumberInput(boardObj.rows, 'board.rows', 1, 12, true) ?? 4
+      const theme = boardObj.theme !== undefined
+        ? parseEnumInput(boardObj.theme, 'board.theme', ['light', 'dark', 'device', 'auto'] as const)
+        : 'dark'
+      const rotationSeconds = parseNumberInput(boardObj.rotationSeconds, 'board.rotationSeconds', 0, 86_400, true) ?? 0
+      const autoThemeLat = boardObj.autoThemeLat !== undefined ? (parseNumberInput(boardObj.autoThemeLat, 'board.autoThemeLat', -90, 90, false) ?? 34.0522) : 34.0522
+      const autoThemeLng = boardObj.autoThemeLng !== undefined ? (parseNumberInput(boardObj.autoThemeLng, 'board.autoThemeLng', -180, 180, false) ?? -118.2437) : -118.2437
+      const rawTiles = parseArrayInput(body.tiles ?? [], 'tiles', 0, 64)
+      const knownTypes = new Set(listTileDefinitions().map(d => d.type))
+      const tiles = rawTiles.map((raw, idx) => {
+        const obj = parseObjectInput(raw, `tiles[${idx}]`)
+        const type = parseTextInput(obj.type, `tiles[${idx}].type`, true, 64)!
+        if (!knownTypes.has(type))
+          throw new InputValidationError(`Unknown tile type "${type}"`)
+        const title = parseTextInput(obj.title, `tiles[${idx}].title`, true, 120)!
+        const position = parseTextInput(obj.position, `tiles[${idx}].position`, true, 16)!
+        const tileKey = parseTextInput(obj.tileKey, `tiles[${idx}].tileKey`, false, 64) ?? undefined
+        const settings = obj.settings !== undefined ? validateTileSettings(obj.settings) : {}
+        const refreshIntervalSeconds = parseNumberInput(obj.refreshIntervalSeconds, `tiles[${idx}].refreshIntervalSeconds`, 15, 86_400, true) ?? 60
+        return { tileKey, type, title, position, settings, refreshIntervalSeconds }
+      })
+      const slugOverride = parseTextInput(body.slugOverride, 'slugOverride', false, 64) ?? undefined
+      const result = importBoardBundle(
+        db,
+        { board: { slug, name, description, columns, rows, theme, autoThemeLat, autoThemeLng, rotationSeconds }, tiles },
+        { slugOverride },
+      )
+      if (result.collisions)
+        return json({ error: 'Imported board contains colliding tile positions', collisions: result.collisions }, 409)
+      return json({ ok: true, board: result.board, tileCount: result.tileCount }, 201)
+    }
+
+    const boardExportMatch = /^\/api\/boards\/([a-z0-9-]+)\/export$/i.exec(path)
+    if (method === 'GET' && boardExportMatch) {
+      const bundle = exportBoardBundle(db, boardExportMatch[1]!)
+      if (!bundle) return json({ error: 'Board not found' }, 404)
+      return json(bundle, 200, {
+        'Content-Disposition': `attachment; filename="${bundle.board.slug}-board.json"`,
+      })
+    }
+
     if (method === 'POST' && path === '/api/boards') {
       const body = await readJsonObject(req)
       const name = parseTextInput(body.name, 'name', true, 120)!
@@ -667,7 +733,7 @@ export async function handleDashboardApiRequest(
       const position = parseTextInput(body.position, 'position', true, 16)!
       const tileKey = parseTextInput(body.tileKey, 'tileKey', false, 64) ?? undefined
       const data = body.data !== undefined ? parseObjectInput(body.data, 'data') : {}
-      const settings = body.settings !== undefined ? parseObjectInput(body.settings, 'settings') : {}
+      const settings = body.settings !== undefined ? validateTileSettings(body.settings) : {}
       const refreshIntervalSeconds = parseNumberInput(body.refreshIntervalSeconds, 'refreshIntervalSeconds', 15, 86_400, true) ?? 60
       const result = addTileToBoard(db, slug, { type, title, position, tileKey, data, settings, refreshIntervalSeconds })
       if (result.collisions)
@@ -685,9 +751,30 @@ export async function handleDashboardApiRequest(
       return json({ ok: true, tile: result.tile })
     }
 
-    const tileDeleteMatch = /^\/api\/tiles\/(\d+)$/i.exec(path)
-    if (method === 'DELETE' && tileDeleteMatch) {
-      const tileId = parsePositiveId(tileDeleteMatch[1])
+    const tileIdMatch = /^\/api\/tiles\/(\d+)$/i.exec(path)
+    if (method === 'PATCH' && tileIdMatch) {
+      const tileId = parsePositiveId(tileIdMatch[1])
+      const body = await readJsonObject(req)
+      const patch: {
+        title?: string
+        position?: string
+        refreshIntervalSeconds?: number
+        settings?: Record<string, unknown>
+      } = {}
+      if (body.title !== undefined) patch.title = parseTextInput(body.title, 'title', true, 120)!
+      if (body.position !== undefined) patch.position = parseTextInput(body.position, 'position', true, 16)!
+      if (body.refreshIntervalSeconds !== undefined) {
+        const iv = parseNumberInput(body.refreshIntervalSeconds, 'refreshIntervalSeconds', 15, 86_400, true)
+        if (iv !== null) patch.refreshIntervalSeconds = iv
+      }
+      if (body.settings !== undefined) patch.settings = validateTileSettings(body.settings)
+      const result = updateTile(db, tileId, patch)
+      if (result.collisions) return json({ error: 'Tile position collides with an existing tile', collisions: result.collisions }, 409)
+      return json({ ok: true, tile: result.tile })
+    }
+
+    if (method === 'DELETE' && tileIdMatch) {
+      const tileId = parsePositiveId(tileIdMatch[1])
       const res = removeTileFromBoard(db, tileId)
       return res.removed ? json({ ok: true, boardSlug: res.boardSlug }) : json({ error: 'Tile not found' }, 404)
     }
