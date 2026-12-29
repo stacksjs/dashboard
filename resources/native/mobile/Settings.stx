@@ -23,6 +23,7 @@ interface MobileIntegration {
   id: number
   provider: string
   label: string
+  config?: Record<string, unknown>
   secretHint: string
   lastError: string | null
 }
@@ -35,6 +36,15 @@ const selectedMemberId = state(1)
 const newMemberName = state('')
 const newMemberGithub = state('')
 
+const editingMember = state(false)
+const editMemberName = state('')
+const editMemberGithub = state('')
+const editMemberRole = state('')
+
+const budgetMonthlyUsd = state('')
+const budgetWarnPct = state('80')
+const budgetIntegrationId = state<number | null>(null)
+
 const aiProvider = state<'claude' | 'codex' | 'gemini' | 'openrouter' | 'cursor'>('claude')
 const aiMode = state<'cloud_api' | 'local_cli'>('cloud_api')
 const aiLabel = state('')
@@ -45,6 +55,7 @@ const boardTheme = state<'auto' | 'dark' | 'light' | 'device'>('auto')
 const notice = state('')
 const noticeIsError = state(false)
 
+const selectedMember = derived(() => members().find(m => m.id === selectedMemberId()) ?? null)
 const memberAccounts = derived(() => accounts().filter(a => a.memberId === selectedMemberId()))
 
 function extractText(ev: unknown): string {
@@ -85,7 +96,19 @@ async function loadData(): Promise<void> {
     }
     if (iRes.ok) {
       const iData = await iRes.json() as { integrations: MobileIntegration[] }
-      integrations.set(iData.integrations ?? [])
+      const list = iData.integrations ?? []
+      integrations.set(list)
+      const budgetItem = list.find(i => i.provider === 'ai-budget')
+      if (budgetItem) {
+        budgetIntegrationId.set(budgetItem.id)
+        const limit = Number(budgetItem.config?.monthlyBudgetUsd ?? 0)
+        const warn = Number(budgetItem.config?.warnThresholdPct ?? 80)
+        budgetMonthlyUsd.set(limit > 0 ? String(limit) : '')
+        budgetWarnPct.set(Number.isFinite(warn) && warn >= 1 && warn <= 100 ? String(Math.round(warn)) : '80')
+      }
+      else {
+        budgetIntegrationId.set(null)
+      }
     }
   }
   catch {
@@ -129,6 +152,114 @@ async function addMember(): Promise<void> {
   await loadData()
   if (data.member?.id) selectedMemberId.set(data.member.id)
   showNotice(`Added ${data.member?.name ?? name}.`)
+}
+
+function selectMember(m: MobileTeamMember): void {
+  selectedMemberId.set(m.id)
+  if (editingMember()) {
+    editMemberName.set(m.name)
+    editMemberGithub.set(m.githubHandle || '')
+    editMemberRole.set(m.role || 'Engineer')
+  }
+}
+
+function toggleEditMember(): void {
+  if (editingMember()) {
+    editingMember.set(false)
+    return
+  }
+  const current = selectedMember()
+  if (!current) return
+  editMemberName.set(current.name)
+  editMemberGithub.set(current.githubHandle || '')
+  editMemberRole.set(current.role || 'Engineer')
+  editingMember.set(true)
+}
+
+async function saveEditedMember(): Promise<void> {
+  const current = selectedMember()
+  if (!current) return
+  const name = editMemberName().trim()
+  if (!name) {
+    showNotice('Member name is required.', true)
+    return
+  }
+  const res = await fetch(`/api/team-members/${current.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      githubHandle: editMemberGithub().trim(),
+      role: editMemberRole().trim() || 'Engineer',
+    }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; member?: MobileTeamMember; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Could not update member.', true)
+    return
+  }
+  editingMember.set(false)
+  await loadData()
+  showNotice(`Updated ${data.member?.name ?? name}.`)
+}
+
+async function removeSelectedMember(): Promise<void> {
+  const current = selectedMember()
+  if (!current) return
+  if (members().length <= 1) {
+    showNotice('Keep at least one team member.', true)
+    return
+  }
+  const res = await fetch(`/api/team-members/${current.id}`, { method: 'DELETE' })
+  if (!res.ok) {
+    showNotice('Could not remove member.', true)
+    return
+  }
+  editingMember.set(false)
+  await loadData()
+  showNotice(`Removed ${current.name}.`)
+}
+
+async function saveBudget(): Promise<void> {
+  const usd = Number(budgetMonthlyUsd())
+  const warn = Math.round(Number(budgetWarnPct()) || 80)
+  if (!Number.isFinite(usd) || usd < 1 || usd > 1_000_000) {
+    showNotice('Budget must be between $1 and $1,000,000.', true)
+    return
+  }
+  if (!Number.isFinite(warn) || warn < 1 || warn > 100) {
+    showNotice('Alert threshold must be 1% to 100%.', true)
+    return
+  }
+  const res = await fetch('/api/integrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      provider: 'ai-budget',
+      label: 'Team Monthly AI Budget',
+      config: { monthlyBudgetUsd: usd, warnThresholdPct: warn },
+    }),
+  })
+  const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
+  if (!res.ok || !data.ok) {
+    showNotice(data.error || 'Could not save monthly budget.', true)
+    return
+  }
+  await loadData()
+  showNotice(`Saved $${usd.toFixed(0)}/mo budget (alert at ${warn}%).`)
+}
+
+async function clearBudget(): Promise<void> {
+  const id = budgetIntegrationId()
+  if (id === null) return
+  const res = await fetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  if (res.ok) {
+    budgetIntegrationId.set(null)
+    budgetMonthlyUsd.set('')
+    budgetWarnPct.set('80')
+    await loadData()
+    showNotice('Monthly AI budget cleared.')
+  }
 }
 
 async function connectAccount(): Promise<void> {
@@ -250,15 +381,33 @@ onMount(() => {
 
       {{-- Team Members --}}
       <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
-        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Members</Text>
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Members</Text>
+          <Pressable :if="selectedMember()" class="items-center justify-center px-3 min-h-[36px] bg-black/5 dark:bg-white/10 rounded-xl" @click="toggleEditMember()">
+            <Text class="font-semibold text-[#0A84FF] text-[12px]" :text="editingMember() ? 'Close Edit' : 'Edit Selected'" />
+          </Pressable>
+        </View>
         <View class="flex-row flex-wrap gap-2">
           <Pressable
             :for="m in members()"
             :class="selectedMemberId() === m.id ? 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-[#0A84FF]' : 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'"
-            @click="selectedMemberId.set(m.id)"
+            @click="selectMember(m)"
           >
             <Text :class="selectedMemberId() === m.id ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/85'" :text="`${m.name} (${m.accounts.length})`" />
           </Pressable>
+        </View>
+        <View :if="editingMember() && selectedMember()" class="flex-col gap-2.5 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
+          <TextInput :value="editMemberName()" @input="editMemberName.set(extractText($event))" placeholder="Display name" testID="mobile-edit-member-name" />
+          <TextInput :value="editMemberGithub()" @input="editMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="mobile-edit-member-github" />
+          <TextInput :value="editMemberRole()" @input="editMemberRole.set(extractText($event))" placeholder="Role" testID="mobile-edit-member-role" />
+          <View class="flex-row gap-2">
+            <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#0A84FF] rounded-xl" @click="saveEditedMember()">
+              <Text class="font-semibold text-[14px] text-white">Update Member</Text>
+            </Pressable>
+            <Pressable :if="members().length > 1" class="items-center justify-center px-4 min-h-[44px] bg-[#FF453A]/20 rounded-xl" @click="removeSelectedMember()">
+              <Text class="font-semibold text-[#FF453A] text-[14px]">Remove</Text>
+            </Pressable>
+          </View>
         </View>
         <TextInput :value="newMemberName()" @input="newMemberName.set(extractText($event))" placeholder="New member name" testID="mobile-member-name" />
         <TextInput :value="newMemberGithub()" @input="newMemberGithub.set(extractText($event))" placeholder="GitHub handle (optional)" testID="mobile-member-github" />
@@ -301,7 +450,7 @@ onMount(() => {
 
         <TextInput :value="aiLabel()" @input="aiLabel.set(extractText($event))" placeholder="Account label (optional)" testID="mobile-ai-label" />
         <TextInput :if="aiMode() === 'cloud_api'" :value="aiSecret()" @input="aiSecret.set(extractText($event))" placeholder="API Key / OAuth Token (AES-256-GCM)" secureTextEntry="true" testID="mobile-ai-secret" />
-        <Text :if="aiMode() === 'local_cli'" class="text-[12px] text-slate-600 dark:text-white/65">Generates a one-line workstation sync command. Aggregate token counts only — never prompt contents.</Text>
+        <Text :if="aiMode() === 'local_cli'" class="text-[12px] text-slate-600 dark:text-white/65">Generates a one-line workstation sync command. Aggregate token counts only, never prompt contents.</Text>
 
         <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="connectAccount()" testID="mobile-connect-ai">
           <Text class="font-semibold text-[15px] text-white">Connect Account</Text>
@@ -339,6 +488,21 @@ onMount(() => {
               <Text class="font-semibold text-[#FF453A] text-[13px]">Remove</Text>
             </Pressable>
           </View>
+        </View>
+      </View>
+
+      {{-- Monthly Team AI Spend Budget (30d) --}}
+      <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Monthly Team AI Spend Budget (30d)</Text>
+        <TextInput :value="budgetMonthlyUsd()" @input="budgetMonthlyUsd.set(extractText($event))" placeholder="Budget USD (e.g. 500)" testID="mobile-budget-usd" />
+        <TextInput :value="budgetWarnPct()" @input="budgetWarnPct.set(extractText($event))" placeholder="Alert threshold % (default 80)" testID="mobile-budget-warn" />
+        <View class="flex-row gap-2">
+          <Pressable class="flex-1 items-center justify-center min-h-[44px] bg-[#0A84FF] rounded-xl" @click="saveBudget()">
+            <Text class="font-semibold text-[14px] text-white">Save Budget</Text>
+          </Pressable>
+          <Pressable :if="budgetIntegrationId() !== null" class="items-center justify-center px-4 min-h-[44px] bg-[#FF453A]/20 rounded-xl" @click="clearBudget()">
+            <Text class="font-semibold text-[#FF453A] text-[14px]">Clear</Text>
+          </Pressable>
         </View>
       </View>
 

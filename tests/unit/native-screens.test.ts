@@ -83,6 +83,18 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       body: JSON.stringify({ model: 'claude-sonnet-4', inputTokens: 1_200_000, outputTokens: 300_000 }),
     }), db)
 
+    // Configure a monthly AI budget and a 3rd custom board to verify dynamic board + budget parity on native screens
+    await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ai-budget', label: 'Team Budget', config: { monthlyBudgetUsd: 500, warnThresholdPct: 80 } }),
+    }), db)
+    await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/boards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Growth HQ', columns: 4, rows: 3 }),
+    }), db)
+
     const bundle = await compileNativeBundle({
       screens: {
         Main: resolve(ROOT, 'resources/native/mobile/Main.stx'),
@@ -101,6 +113,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         api: createMockApi(db),
       })
       await mainScreen.waitFor(() => mainScreen.texts().some(t => t.includes('1.50M')), 'mobile main hydrates live AI tokens')
+      await mainScreen.waitFor(() => mainScreen.texts().some(t => t.includes('Growth HQ')), 'mobile main hydrates dynamic custom boards')
+      expect(mainScreen.texts().some(t => t.includes('$500'))).toBe(true)
       expect(mainScreen.mutationErrors).toEqual([])
       expect(mainScreen.byTestID('mobile-dashboard')).toBeDefined()
 
@@ -122,6 +136,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       })
       await lbScreen.waitFor(() => lbScreen.texts().some(t => t.includes('1.50M')), 'mobile leaderboard hydrates totals')
       expect(lbScreen.texts().some(t => t.includes('Chris'))).toBe(true)
+      expect(lbScreen.byTestID('mobile-lb-budget')).toBeDefined()
+      expect(lbScreen.texts().some(t => t.includes('$500.00'))).toBe(true)
       expect(lbScreen.mutationErrors).toEqual([])
 
       const settingsScreen = mountNativeScreen(bundle.code!, 'Settings', {
@@ -140,6 +156,12 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
   test('renders macOS Desktop Main & Apple TV TV.stx with live AI leaderboard parity', async () => {
     const db = openDashboardDb(':memory:')
     seedDashboardDatabase(db)
+
+    await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ai-budget', label: 'Team Budget', config: { monthlyBudgetUsd: 500, warnThresholdPct: 80 } }),
+    }), db)
 
     const desktopBundle = await compileNativeBundle({
       screens: {
@@ -166,7 +188,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         colorScheme: 'dark',
         api: createMockApi(db),
       })
-      await desktopMain.waitFor(() => desktopMain.texts().some(t => t.includes('Connect Claude, Codex, or Antigravity')), 'desktop shows graceful unlinked fallback')
+      await desktopMain.waitFor(() => desktopMain.texts().some(t => t.includes('Connect Claude, Codex, Antigravity')), 'desktop shows graceful unlinked fallback')
+      expect(desktopMain.texts().some(t => t.includes('$500'))).toBe(true)
       expect(desktopMain.mutationErrors).toEqual([])
 
       const tvScreen = mountNativeScreen(tvBundle.code!, 'TV', {
@@ -174,7 +197,8 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         colorScheme: 'dark',
         api: createMockApi(db),
       })
-      await tvScreen.waitFor(() => tvScreen.texts().some(t => t.includes('Connect Claude, Codex, or Antigravity')), 'tvOS shows graceful unlinked fallback')
+      await tvScreen.waitFor(() => tvScreen.texts().some(t => t.includes('Connect Claude, Codex, Antigravity')), 'tvOS shows graceful unlinked fallback')
+      expect(tvScreen.texts().some(t => t.includes('$500'))).toBe(true)
       const aiTile = tvScreen.byTestID('tvos-ai-leaderboard-tile')
       expect(aiTile).toBeDefined()
       tvScreen.press(aiTile!)
