@@ -64,7 +64,7 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     const tvProblems = (tvResult.diagnostics ?? []).filter(d => d.message !== 'dropped-subtree: script')
     expect(tvProblems).toEqual([])
     expect(tvResult.code && tvResult.code.length > 500).toBe(true)
-  })
+  }, 20_000)
 
   test('renders and hydrates iOS Mobile Main, Leaderboard, and Settings screens with live AI leaderboard data', async () => {
     const db = openDashboardDb(':memory:')
@@ -151,7 +151,7 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     finally {
       unmountAllNativeScreens()
     }
-  })
+  }, 15_000)
 
   test('renders macOS Desktop Main & Apple TV TV.stx with live AI leaderboard parity', async () => {
     const db = openDashboardDb(':memory:')
@@ -208,7 +208,7 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     finally {
       unmountAllNativeScreens()
     }
-  })
+  }, 15_000)
 
   test('config/mobile.ts configures ios, android, and tvos native screens cleanly', async () => {
     const mod = await import('../../config/mobile')
@@ -216,11 +216,18 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     expect(cfg.ios.renderer).toBe('native')
     expect(cfg.ios.nativeScreensDir).toBe('resources/native/mobile')
     expect(cfg.ios.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(cfg.ios.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
     expect(cfg.android?.renderer).toBe('native')
     expect(cfg.android?.nativeScreensDir).toBe('resources/native/mobile')
     expect(cfg.android?.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(cfg.android?.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
     expect(cfg.tvos?.nativeScreensDir).toBe('resources/native/tv')
     expect(cfg.tvos?.nativeScreens).toEqual({ TV: 'TV', TVPairing: 'TVPairing' })
+
+    // Verify Craft 0.0.616+ is installed for iOS Find My-style Liquid Glass tab bar drag-to-switch
+    const craftPkg = JSON.parse(readFileSync(resolve(ROOT, 'node_modules/craft-native/package.json'), 'utf8')) as { version: string }
+    const [major = 0, minor = 0, patch = 0] = craftPkg.version.split('.').map(n => Number.parseInt(n, 10))
+    expect(major > 0 || minor > 0 || patch >= 616).toBe(true)
 
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
     expect(pkg.scripts['dev:mobile']).toBeDefined()

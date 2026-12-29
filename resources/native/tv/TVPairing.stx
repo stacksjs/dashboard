@@ -19,7 +19,7 @@ async function requestCode(): Promise<void> {
   }
   catch {
     pairingCode.set('DEMO')
-    statusMsg.set('No LAN server detected yet — select Launch Instant Demo Wallboard below.')
+    statusMsg.set('No LAN server detected yet - select Launch Instant Demo Wallboard below.')
   }
 }
 

@@ -59,9 +59,9 @@ export default {
       '/settings': 'Settings',
     },
     tabs: [
-      { id: '/', title: 'Wallboard', symbol: 'rectangle.grid.2x2.fill' },
-      { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy.fill' },
-      { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
+      { id: '/', title: 'Wallboard', symbol: 'rectangle.grid.2x2' },
+      { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy' },
+      { id: '/settings', title: 'Settings', symbol: 'gearshape' },
     ],
     capabilities: {
       haptics: true,
@@ -92,15 +92,18 @@ export default {
       '/settings': 'Settings',
     },
     tabs: [
-      { id: '/', title: 'Wallboard', symbol: 'rectangle.grid.2x2.fill' },
-      { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy.fill' },
-      { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
+      { id: '/', title: 'Wallboard', symbol: 'rectangle.grid.2x2' },
+      { id: '/leaderboard', title: 'AI Ranks', symbol: 'trophy' },
+      { id: '/settings', title: 'Settings', symbol: 'gearshape' },
     ],
     nativeIcons: {
       collection: 'lucide',
       symbols: {
+        'rectangle.grid.2x2': 'layout-grid',
         'rectangle.grid.2x2.fill': 'layout-grid',
+        'trophy': 'trophy',
         'trophy.fill': 'trophy',
+        'gearshape': 'settings',
         'gearshape.fill': 'settings',
         'questionmark.square.dashed': 'help-circle',
       },

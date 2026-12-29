@@ -9,6 +9,7 @@
         "@stacksjs/env": "^0.75.832",
         "@stacksjs/path": "^0.75.832",
         "@stacksjs/stx": "0.2.1030",
+        "craft-native": "^0.0.616",
         "stacks": "^0.75.832",
       },
       "devDependencies": {
@@ -22,6 +23,7 @@
   },
   "overrides": {
     "@stacksjs/ts-svg": "0.1.8",
+    "craft-native": "^0.0.616",
     "ts-images": "0.2.36",
   },
   "packages": {
@@ -47,7 +49,7 @@
 
     "@iconify-json/hugeicons": ["@iconify-json/hugeicons@1.2.36", "https://registry.pantry.dev/npm/@iconify-json/hugeicons/-/hugeicons-1.2.36.tgz", { "dependencies": { "@iconify/types": "*" } }, "sha512-AN5LVEmU7X/ynnA+HItRZq+YtFLtbjeFezRI3cPwpAuHerzi5WhwaH7ChoXakJqVLL/CvorDWl9rUFJBSG4nEA=="],
 
-    "@iconify-json/lucide": ["@iconify-json/lucide@1.2.170", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-IgddReMgIS5/i16aP+ZEgSMHIbP4Vdzl3QBLuCygEykxo5fgz4xW/t/0Rf/Ny76vOSkkSM3DG3Un+tSXw+EVgQ=="],
+    "@iconify-json/lucide": ["@iconify-json/lucide@1.2.170", "https://registry.pantry.dev/npm/@iconify-json/lucide/-/lucide-1.2.170.tgz", { "dependencies": { "@iconify/types": "*" } }, "sha512-IgddReMgIS5/i16aP+ZEgSMHIbP4Vdzl3QBLuCygEykxo5fgz4xW/t/0Rf/Ny76vOSkkSM3DG3Un+tSXw+EVgQ=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "https://registry.pantry.dev/npm/@iconify/types/-/types-2.0.0.tgz", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 
@@ -399,7 +401,7 @@
 
     "clone": ["clone@2.1.2", "https://registry.pantry.dev/npm/clone/-/clone-2.1.2.tgz", {}, "sha512-3Pe/CF1Nn94hyhIYpjtiLhdCoEoz0DqQ+988E9gmeEdQZlojxnOb74wctFyuwWQHzqyf9X7C7MG8juUpqBJT8w=="],
 
-    "craft-native": ["craft-native@0.0.593", "https://registry.pantry.dev/npm/craft-native/-/craft-native-0.0.593.tgz", { "bin": { "craft-sdk": "dist/cli.js" } }, "sha512-enmQ2lUBgaJwmFccpoLQqzYFQFc43oEnD+xFIaSDVLMqhQfCOPFoL6jfZiHF9db2pW8mzwdLpbEd19DtIWFvxA=="],
+    "craft-native": ["craft-native@0.0.616", "https://registry.pantry.dev/npm/craft-native/-/craft-native-0.0.616.tgz", { "bin": { "craft-sdk": "dist/cli.js" } }, "sha512-8raRKoBc4GQOTfr3Cp3HKxuKpicSQblFEx0kkNMJZowo/PotaSFGZoNZRAHKK8hZW1H7WbfGgK4MoIkxCMBJPg=="],
 
     "cz-git": ["cz-git@1.14.1", "https://registry.pantry.dev/npm/cz-git/-/cz-git-1.14.1.tgz", {}, "sha512-dc6Bg+CeulQoc9gKRl7KZoZ13ayUBvKkLaAyP5TuY7V/rKsZjz6l3KfpAoTr/drvVfKVLcH9asr/wDjGE1NMBg=="],
 
