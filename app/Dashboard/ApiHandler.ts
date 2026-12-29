@@ -19,7 +19,8 @@ import {
   normalizeAiProvider,
   resolveProviderBaseUrl,
 } from './AiProviders'
-import { syncAllCloudAiAccounts, syncSingleAiAccount, testAiAccount } from './AiSyncService'
+import { collectOptInLocalAiAccounts, syncAllCloudAiAccounts, syncSingleAiAccount, testAiAccount } from './AiSyncService'
+import type { LocalCollectorOptions } from './LocalAiCollectors'
 import {
   addTileToBoard,
   type AiAccountRecord,
@@ -258,7 +259,7 @@ function withSyncCommandTemplate(account: AiAccountRecord, origin: string): AiAc
 export async function handleDashboardApiRequest(
   req: Request,
   dbInstance?: Database,
-  options?: { adminToken?: string },
+  options?: { adminToken?: string; collectorOptions?: LocalCollectorOptions },
 ): Promise<Response> {
   const db = dbInstance ?? openDashboardDb()
   seedDashboardDatabase(db)
@@ -429,15 +430,29 @@ export async function handleDashboardApiRequest(
         enabled,
       })
 
+      let finalAccount = account
+      let initialInserted = 0
+      if (connectionMode === 'local_cli' && config.localAgentCollect === true) {
+        const initialSync = await syncSingleAiAccount(db, account.id, {
+          allowLocalCollector: true,
+          collectorOptions: options?.collectorOptions,
+        }).catch(() => null)
+        if (initialSync?.account) {
+          finalAccount = initialSync.account
+          initialInserted = initialSync.inserted
+        }
+      }
+
       syncAiLeaderboardTile(db)
       return json({
         ok: true,
-        account: withSyncCommandTemplate(account, url.origin),
+        account: withSyncCommandTemplate(finalAccount, url.origin),
+        initialInserted,
         ingestToken,
         syncCommand: buildLocalSyncCommand({
           serverUrl: url.origin,
-          accountId: account.id,
-          provider: account.provider,
+          accountId: finalAccount.id,
+          provider: finalAccount.provider,
           ingestToken,
         }),
       }, 201)
@@ -491,7 +506,9 @@ export async function handleDashboardApiRequest(
     const aiAccountSyncMatch = /^\/api\/ai-accounts\/(\d+)\/sync$/i.exec(path)
     if (method === 'POST' && aiAccountSyncMatch) {
       const accountId = parsePositiveId(aiAccountSyncMatch[1])
-      const res = await syncSingleAiAccount(db, accountId)
+      const res = await syncSingleAiAccount(db, accountId, {
+        collectorOptions: options?.collectorOptions,
+      })
       if (!res.account) return json({ error: res.error || 'AI account not found' }, 404)
       const leaderboard = buildAiLeaderboard(db, { window: '24h' })
       return json({
@@ -598,8 +615,20 @@ export async function handleDashboardApiRequest(
     }
 
     if (method === 'POST' && path === '/api/ai-leaderboard/sync') {
-      const result = await syncAllCloudAiAccounts(db)
-      return json({ ok: true, ...result })
+      const cloud = await syncAllCloudAiAccounts(db)
+      const local = await collectOptInLocalAiAccounts(db, {
+        collectorOptions: options?.collectorOptions,
+      })
+      const { leaderboard } = syncAiLeaderboardTile(db)
+      return json({
+        ok: true,
+        synced: cloud.synced + local.collected,
+        cloudSynced: cloud.synced,
+        localCollected: local.collected,
+        failed: cloud.failed,
+        inserted: cloud.inserted + local.inserted,
+        leaderboard,
+      })
     }
 
     // ========================================================================

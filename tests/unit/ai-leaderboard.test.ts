@@ -379,4 +379,91 @@ describe('Team AI Account Connections & Live Leaderboard', () => {
       rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  test('end-to-end team member onboarding syncs opted-in local CLI accounts immediately and respects opt-out privacy', async () => {
+    const db = openDashboardDb(':memory:')
+    seedDashboardDatabase(db)
+    const tmp = mkdtempSync(join(tmpdir(), 'stacks-ai-onboarding-'))
+    try {
+      const nowIso = new Date().toISOString()
+      const claudeDir = join(tmp, '.claude', 'projects', 'studio')
+      mkdirSync(claudeDir, { recursive: true })
+      writeFileSync(join(claudeDir, 'session-1.jsonl'), `${JSON.stringify({
+        timestamp: nowIso,
+        requestId: 'req-onboard-1',
+        message: {
+          model: 'claude-sonnet-4-6',
+          usage: { input_tokens: 400_000, output_tokens: 100_000 },
+        },
+      })}\n`)
+
+      // 1. Add a new team member
+      const addRes = await handleDashboardApiRequest(new Request('http://localhost/api/team-members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Avery', githubHandle: 'averydev', role: 'Platform Engineer' }),
+      }), db)
+      expect(addRes.status).toBe(201)
+      const added = await addRes.json() as { member: { id: number; name: string } }
+
+      // 2. Connect an opted-in Local CLI account (macOS Desktop / Web opt-in) -> syncs immediately on connect
+      const optInRes = await handleDashboardApiRequest(new Request('http://localhost/api/ai-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: added.member.id,
+          provider: 'claude',
+          connectionMode: 'local_cli',
+          label: 'Avery Claude Max',
+          config: { localAgentCollect: true },
+        }),
+      }), db, { collectorOptions: { homeDir: tmp } })
+      expect(optInRes.status).toBe(201)
+      const optInData = await optInRes.json() as { initialInserted: number; account: { id: number; lastSyncStatus: string }; syncCommand: string }
+      expect(optInData.initialInserted).toBe(1)
+      expect(optInData.account.lastSyncStatus).toBe('ok')
+      expect(optInData.syncCommand).toContain('--save')
+
+      // 3. Connect an opt-out Local CLI account for Glenn -> clicking Sync must NOT read host files
+      const optOutRes = await handleDashboardApiRequest(new Request('http://localhost/api/ai-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: 2,
+          provider: 'claude',
+          connectionMode: 'local_cli',
+          label: 'Glenn Remote Workstation',
+          config: { localAgentCollect: false },
+        }),
+      }), db, { collectorOptions: { homeDir: tmp } })
+      expect(optOutRes.status).toBe(201)
+      const optOutData = await optOutRes.json() as { initialInserted: number; account: { id: number } }
+      expect(optOutData.initialInserted).toBe(0)
+
+      const optOutSync = await handleDashboardApiRequest(
+        new Request(`http://localhost/api/ai-accounts/${optOutData.account.id}/sync`, { method: 'POST' }),
+        db,
+        { collectorOptions: { homeDir: tmp } },
+      )
+      expect(optOutSync.status).toBe(200)
+      const optOutSyncBody = await optOutSync.json() as { inserted: number; error?: string }
+      expect(optOutSyncBody.inserted).toBe(0)
+      expect(optOutSyncBody.error).toContain('workstation sync command')
+
+      // 4. Leaderboard sync refreshes opted-in local account and ranks Avery #1
+      const lbSync = await handleDashboardApiRequest(
+        new Request('http://localhost/api/ai-leaderboard/sync', { method: 'POST' }),
+        db,
+        { collectorOptions: { homeDir: tmp } },
+      )
+      expect(lbSync.status).toBe(200)
+      const lbSyncBody = await lbSync.json() as { localCollected: number; leaderboard: { members: Array<{ name: string; tokens24hRaw: number }> } }
+      expect(lbSyncBody.localCollected).toBe(1)
+      expect(lbSyncBody.leaderboard.members[0]?.name).toBe('Avery')
+      expect(lbSyncBody.leaderboard.members[0]?.tokens24hRaw).toBe(500_000)
+    }
+    finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })

@@ -76,7 +76,10 @@ export async function syncSingleAiAccount(
 
   try {
     if (account.connectionMode === 'local_cli') {
-      if (!options.allowLocalCollector) {
+      const optedIn = options.allowLocalCollector === true
+        || account.config.localAgentCollect === true
+        || process.env.STACKS_AI_LOCAL_SYNC === '1'
+      if (!optedIn) {
         return {
           ok: true,
           inserted: 0,
@@ -90,6 +93,7 @@ export async function syncSingleAiAccount(
       })
       if (buckets.length === 0) {
         const updated = markAiAccountSyncStatus(db, account.id, 'ok', null)
+        syncAiLeaderboardTile(db)
         return { ok: true, inserted: 0, account: updated }
       }
       const { inserted, account: updated } = recordAiUsageSnapshots(db, account.id, buckets)
