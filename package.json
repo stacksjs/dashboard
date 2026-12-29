@@ -76,12 +76,12 @@
     "postinstall": "./buddy generate:types"
   },
   "dependencies": {
-    "@stacksjs/stx": "0.2.1030",
+    "@stacksjs/stx": "0.2.1099",
     "craft-native": "^0.0.616",
-    "stacks": "^0.75.832",
-    "@stacksjs/env": "^0.75.832",
-    "@stacksjs/path": "^0.75.832",
-    "@stacksjs/actions": "^0.75.832"
+    "stacks": "^0.75.892",
+    "@stacksjs/env": "^0.75.892",
+    "@stacksjs/path": "^0.75.892",
+    "@stacksjs/actions": "^0.75.892"
   },
   "workspaces": [
     "storage/framework/libs/*",
@@ -96,11 +96,11 @@
     "commit-msg": "bun x gitlint --edit \"$1\""
   },
   "devDependencies": {
-    "@actions/expressions": "0.3.61",
+    "@actions/expressions": "0.3.62",
     "@iconify-json/lucide": "^1.2.170",
-    "@stacksjs/components": "0.2.1030",
-    "better-dx": "^0.2.42",
-    "bun-plugin-stx": "0.2.1030"
+    "@stacksjs/components": "0.2.1099",
+    "better-dx": "^0.2.47",
+    "bun-plugin-stx": "0.2.1099"
   },
   "overrides": {
     "craft-native": "^0.0.616",
