@@ -8,6 +8,7 @@ interface DesktopLeaderboardMember {
   active: boolean
   streakDays?: number
   topModel?: string
+  tokens?: string
   tokens24h: string
   cost24h: string
   tokens7d: string
@@ -40,7 +41,25 @@ interface DesktopProviderMix {
   connectedCount: number
 }
 
-const activeBoard = state<'studio' | 'ops'>('studio')
+interface DesktopBudgetStatus {
+  monthlyBudgetUsd: number
+  warnThresholdPct: number
+  spend30dUsd: number
+  remainingUsd: number
+  usedPct: number
+  status: 'ok' | 'warning' | 'exceeded'
+}
+
+interface DesktopBoardSummary {
+  slug: string
+  name: string
+}
+
+const boards = state<DesktopBoardSummary[]>([
+  { slug: 'studio', name: 'Stacks HQ · LA' },
+  { slug: 'ops', name: 'Engineering Ops' },
+])
+const activeBoard = state<string>('studio')
 const boardTitle = state('Stacks HQ · LA')
 const statusText = state('Live · Embedded Agent')
 const keepAwake = state(true)
@@ -68,6 +87,19 @@ const aiMembers = state<DesktopLeaderboardMember[]>([])
 const aiProviders = state<DesktopProviderMix[]>([])
 const aiTopModels = state<DesktopModelRow[]>([])
 const aiDailyTrend = state<DesktopTrendDay[]>([])
+const aiBudget = state<DesktopBudgetStatus | null>(null)
+const aiBudgetStatus = derived(() => aiBudget()?.status ?? 'ok')
+const aiBudgetSummary = derived(() => {
+  const b = aiBudget()
+  if (!b) return ''
+  return `30d Budget: $${b.spend30dUsd.toFixed(2)} / $${b.monthlyBudgetUsd.toFixed(0)} (${b.usedPct}%)`
+})
+const aiBudgetDetail = derived(() => {
+  const b = aiBudget()
+  if (!b) return ''
+  const label = b.status === 'exceeded' ? 'Exceeded' : b.status === 'warning' ? 'Warning' : 'On Track'
+  return `${label} · $${b.spend30dUsd.toFixed(2)} / $${b.monthlyBudgetUsd.toFixed(2)} (${b.usedPct}%) · $${b.remainingUsd.toFixed(2)} left`
+})
 
 const analyticsText = state('248.6k')
 const analyticsSub = state('418 live · +31.2%')
@@ -99,8 +131,12 @@ function applyAiLeaderboard(data: Record<string, any>): void {
       : []
   aiProviders.set(providers)
   if (providers.length > 0) {
-    aiMixLine.set(providers.map(p => `${p.name} ${p.tokens}`).join(' · '))
+    const core = new Set(['claude', 'codex', 'gemini'])
+    const visible = providers.filter(p => core.has(p.provider) || p.tokens !== '0' || (p.connectedCount ?? 0) > 0)
+    aiMixLine.set((visible.length > 0 ? visible : providers.slice(0, 3)).map(p => `${p.name} ${p.tokens}`).join(' · '))
   }
+
+  aiBudget.set(data.budget && typeof data.budget === 'object' ? data.budget as DesktopBudgetStatus : null)
 
   const members: DesktopLeaderboardMember[] = Array.isArray(data.members) ? data.members : []
   aiMembers.set(members)
@@ -115,8 +151,20 @@ function applyAiLeaderboard(data: Record<string, any>): void {
     )
   }
   else {
-    aiStandingsLine.set('Connect Claude, Codex, or Antigravity in Settings')
+    aiStandingsLine.set('Connect Claude, Codex, Antigravity, OpenRouter, or Cursor in Settings')
   }
+}
+
+async function loadBoards(): Promise<void> {
+  try {
+    const res = await fetch('/api/boards', { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json() as { boards?: DesktopBoardSummary[] }
+    if (Array.isArray(data.boards) && data.boards.length > 0) {
+      boards.set(data.boards.map(b => ({ slug: b.slug, name: b.name })))
+    }
+  }
+  catch {}
 }
 
 async function loadLeaderboard(win: '24h' | '7d' | '30d' = leaderboardWindow()): Promise<void> {
@@ -143,7 +191,7 @@ async function syncAiAccountsNow(): Promise<void> {
   }
 }
 
-async function loadBoard(slug: 'studio' | 'ops'): Promise<void> {
+async function loadBoard(slug: string): Promise<void> {
   activeBoard.set(slug)
   try {
     const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
@@ -227,6 +275,7 @@ onMount(() => {
     void loadBoard(activeBoard())
     if (leaderboardModalOpen()) void loadLeaderboard(leaderboardWindow())
   }, 30_000)
+  void loadBoards()
   void loadBoard('studio')
   void loadLeaderboard('24h')
 
@@ -239,6 +288,10 @@ onMount(() => {
         catch {}
       })
       es.addEventListener('tile.updated', () => {
+        void loadBoard(activeBoard())
+      })
+      es.addEventListener('board.updated', () => {
+        void loadBoards()
         void loadBoard(activeBoard())
       })
     }
@@ -263,8 +316,7 @@ onMount(() => {
       <Text class="font-mono text-[12px] text-white/60" :text="statusText()" />
     </View>
     <View class="flex-row gap-2 items-center">
-      <Button title="Stacks HQ" @click="loadBoard('studio')" />
-      <Button title="Ops" @click="loadBoard('ops')" />
+      <Button :for="b in boards()" :title="activeBoard() === b.slug ? `● ${b.name}` : b.name" @click="loadBoard(b.slug)" />
       <Button title="AI Ranks" @click="leaderboardModalOpen.set(!leaderboardModalOpen())" />
       <Button title="Settings" @click="openSettings()" />
       <Button title="Refresh" @click="loadBoard(activeBoard())" />
@@ -327,6 +379,7 @@ onMount(() => {
             <View class="flex-col gap-0.5">
               <Text class="font-mono text-[11px] text-white/65" :text="aiMixLine()" />
               <Text class="font-mono text-[12px] text-white/85" :text="aiStandingsLine()" />
+              <Text :if="aiBudget()" :class="aiBudgetStatus() === 'exceeded' ? 'font-mono text-[11px] text-[#FF453A]' : aiBudgetStatus() === 'warning' ? 'font-mono text-[11px] text-[#FF9F0A]' : 'font-mono text-[11px] text-[#30D158]'" :text="aiBudgetSummary()" />
             </View>
           </Pressable>
 
@@ -420,7 +473,12 @@ onMount(() => {
 
       <View :if="!aiHasAccounts()" class="flex-col gap-2 p-4 bg-white/5 border border-white/15 rounded-2xl">
         <Text class="font-semibold text-[14px] text-white">No AI accounts connected yet</Text>
-        <Text class="text-[12px] text-white/65">Open Settings to link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini for each team member.</Text>
+        <Text class="text-[12px] text-white/65">Open Settings to link Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, or Cursor IDE for each team member.</Text>
+      </View>
+
+      <View :if="aiBudget()" class="flex-row items-center justify-between px-4 py-2.5 bg-white/5 border border-white/15 rounded-2xl">
+        <Text class="font-semibold text-[12px] text-white/75 uppercase">Monthly AI Spend Budget (30d)</Text>
+        <Text :class="aiBudgetStatus() === 'exceeded' ? 'font-mono text-[12px] text-[#FF453A]' : aiBudgetStatus() === 'warning' ? 'font-mono text-[12px] text-[#FF9F0A]' : 'font-mono text-[12px] text-[#30D158]'" :text="aiBudgetDetail()" />
       </View>
 
       <View :if="aiTopModels().length > 0" class="flex-row flex-wrap gap-2">

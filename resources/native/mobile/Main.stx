@@ -1,4 +1,4 @@
-{{-- Main.stx: Native iOS mobile Stacks Dashboard wallboard — single-column bento stack with adaptive Liquid Glass. --}}
+{{-- Main.stx: Native iOS mobile Stacks Dashboard wallboard with single-column bento stack and adaptive Liquid Glass. --}}
 <script client>
 interface MobileLeaderboardMember {
   rank: number
@@ -15,9 +15,28 @@ interface MobileProviderSummary {
   tokens: string
   share: number
   color: string
+  connectedCount?: number
 }
 
-const activeBoard = state<'studio' | 'ops'>('studio')
+interface MobileBudgetStatus {
+  monthlyBudgetUsd: number
+  warnThresholdPct: number
+  spend30dUsd: number
+  remainingUsd: number
+  usedPct: number
+  status: 'ok' | 'warning' | 'exceeded'
+}
+
+interface MobileBoardSummary {
+  slug: string
+  name: string
+}
+
+const boards = state<MobileBoardSummary[]>([
+  { slug: 'studio', name: 'Stacks HQ · LA' },
+  { slug: 'ops', name: 'Engineering Ops' },
+])
+const activeBoard = state<string>('studio')
 const boardTitle = state('Stacks HQ · LA')
 const statusText = state('Live')
 const refreshing = state(false)
@@ -35,6 +54,13 @@ const aiTotalText = state('0')
 const aiCostText = state('$0.00 · Unlinked')
 const aiMixLine = state('Claude 0 · Gemini 0 · Codex 0')
 const aiTopMembers = state<MobileLeaderboardMember[]>([])
+const aiBudget = state<MobileBudgetStatus | null>(null)
+const aiBudgetStatus = derived(() => aiBudget()?.status ?? 'ok')
+const aiBudgetSummary = derived(() => {
+  const b = aiBudget()
+  if (!b) return ''
+  return `30d Budget: $${b.spend30dUsd.toFixed(2)} / $${b.monthlyBudgetUsd.toFixed(0)} (${b.usedPct}%)`
+})
 
 const uptimeText = state('99.98%')
 const uptimeSub = state('Operational · 34ms avg')
@@ -77,12 +103,27 @@ function applyAiLeaderboard(data: Record<string, any>): void {
       ? data.models
       : []
   if (providers.length > 0) {
-    aiMixLine.set(providers.map(p => `${p.name} ${p.tokens}`).join(' · '))
+    const core = new Set(['claude', 'codex', 'gemini'])
+    const visible = providers.filter(p => core.has(p.provider) || p.tokens !== '0' || (p.connectedCount ?? 0) > 0)
+    aiMixLine.set((visible.length > 0 ? visible : providers.slice(0, 3)).map(p => `${p.name} ${p.tokens}`).join(' · '))
   }
+  aiBudget.set(data.budget && typeof data.budget === 'object' ? data.budget as MobileBudgetStatus : null)
   aiTopMembers.set(Array.isArray(data.members) ? data.members.slice(0, 3) : [])
 }
 
-async function loadBoard(slug: 'studio' | 'ops' = activeBoard()): Promise<void> {
+async function loadBoards(): Promise<void> {
+  try {
+    const res = await fetch('/api/boards', { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json() as { boards?: MobileBoardSummary[] }
+    if (Array.isArray(data.boards) && data.boards.length > 0) {
+      boards.set(data.boards.map(b => ({ slug: b.slug, name: b.name })))
+    }
+  }
+  catch {}
+}
+
+async function loadBoard(slug: string = activeBoard()): Promise<void> {
   activeBoard.set(slug)
   try {
     const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
@@ -157,6 +198,7 @@ async function loadBoard(slug: 'studio' | 'ops' = activeBoard()): Promise<void> 
 async function refreshAll(): Promise<void> {
   refreshing.set(true)
   try {
+    await loadBoards()
     await loadBoard(activeBoard())
     const lbRes = await fetch('/api/ai-leaderboard?window=24h', { cache: 'no-store' })
     if (lbRes.ok) applyAiLeaderboard(await lbRes.json() as Record<string, any>)
@@ -182,6 +224,10 @@ onMount(() => {
         catch {}
       })
       es.addEventListener('tile.updated', () => {
+        void loadBoard(activeBoard())
+      })
+      es.addEventListener('board.updated', () => {
+        void loadBoards()
         void loadBoard(activeBoard())
       })
     }
@@ -218,19 +264,14 @@ onMount(() => {
         </View>
       </View>
 
-      {{-- Board Switcher --}}
-      <View class="flex-row gap-2">
+      {{-- Dynamic Board Switcher --}}
+      <View class="flex-row flex-wrap gap-2">
         <Pressable
-          :class="activeBoard() === 'studio' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
-          @click="loadBoard('studio')"
+          :for="b in boards()"
+          :class="activeBoard() === b.slug ? 'flex-1 min-w-[130px] min-h-[44px] px-3 items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-w-[130px] min-h-[44px] px-3 items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
+          @click="loadBoard(b.slug)"
         >
-          <Text :class="activeBoard() === 'studio' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/80'">Stacks HQ · LA</Text>
-        </Pressable>
-        <Pressable
-          :class="activeBoard() === 'ops' ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-white/80 dark:bg-white/10 border border-black/10 dark:border-white/15'"
-          @click="loadBoard('ops')"
-        >
-          <Text :class="activeBoard() === 'ops' ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/80'">Engineering Ops</Text>
+          <Text :class="activeBoard() === b.slug ? 'text-[14px] font-semibold text-white' : 'text-[14px] font-medium text-slate-800 dark:text-white/80'" :text="b.name" />
         </Pressable>
       </View>
 
@@ -250,6 +291,7 @@ onMount(() => {
           <Text class="font-mono text-[#30D158] text-[13px]" :text="aiCostText()" />
         </View>
         <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="aiMixLine()" />
+        <Text :if="aiBudget()" :class="aiBudgetStatus() === 'exceeded' ? 'font-mono text-[12px] text-[#FF453A]' : aiBudgetStatus() === 'warning' ? 'font-mono text-[12px] text-[#FF9F0A]' : 'font-mono text-[12px] text-[#30D158]'" :text="aiBudgetSummary()" />
 
         <View :if="aiHasAccounts() && aiTopMembers().length > 0" class="flex-col gap-2">
           <View :for="m in aiTopMembers()" class="flex-row items-center justify-between px-3 py-2.5 bg-black/5 dark:bg-white/10 rounded-2xl">
@@ -263,7 +305,7 @@ onMount(() => {
 
         <View :if="!aiHasAccounts()" class="flex-col gap-1.5 p-3 bg-[#0A84FF]/10 border border-[#0A84FF]/25 rounded-2xl">
           <Text class="font-semibold text-[13px] text-slate-900 dark:text-white">No AI accounts connected yet</Text>
-          <Text class="text-[12px] text-slate-600 dark:text-white/70">Tap to connect Claude, Codex / ChatGPT, or Antigravity / Gemini in Settings.</Text>
+          <Text class="text-[12px] text-slate-600 dark:text-white/70">Tap to connect Claude, Codex, Antigravity, OpenRouter, or Cursor in Settings.</Text>
         </View>
       </Pressable>
 

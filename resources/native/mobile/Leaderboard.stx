@@ -42,6 +42,15 @@ interface MobileProviderRow {
   connectedCount: number
 }
 
+interface MobileBudgetStatus {
+  monthlyBudgetUsd: number
+  warnThresholdPct: number
+  spend30dUsd: number
+  remainingUsd: number
+  usedPct: number
+  status: 'ok' | 'warning' | 'exceeded'
+}
+
 const activeWindow = state<'24h' | '7d' | '30d'>('24h')
 const refreshing = state(false)
 const syncing = state(false)
@@ -51,6 +60,23 @@ const totalTokens = state('0')
 const totalCost = state('$0.00')
 const deltaText = state('Unlinked')
 const notice = state('')
+const budget = state<MobileBudgetStatus | null>(null)
+const budgetStatus = derived(() => budget()?.status ?? 'ok')
+const budgetStatusLabel = derived(() => {
+  const b = budget()
+  if (!b) return ''
+  return b.status === 'exceeded' ? 'Exceeded' : b.status === 'warning' ? 'Warning' : 'On Track'
+})
+const budgetHeadline = derived(() => {
+  const b = budget()
+  if (!b) return ''
+  return `$${b.spend30dUsd.toFixed(2)} / $${b.monthlyBudgetUsd.toFixed(2)} (${b.usedPct}%)`
+})
+const budgetSubline = derived(() => {
+  const b = budget()
+  if (!b) return ''
+  return `$${b.remainingUsd.toFixed(2)} remaining · alert at ${b.warnThresholdPct}%`
+})
 const providers = state<MobileProviderRow[]>([])
 const modelBreakdown = state<MobileModelRow[]>([])
 const dailyTrend = state<MobileTrendDay[]>([])
@@ -69,6 +95,7 @@ function applyPayload(data: Record<string, any>): void {
   totalTokens.set(String(data.totalTokens ?? '0'))
   totalCost.set(String(data.totalCost ?? '$0.00'))
   deltaText.set(String(data.delta ?? 'Live'))
+  budget.set(data.budget && typeof data.budget === 'object' ? data.budget as MobileBudgetStatus : null)
   providers.set(Array.isArray(data.providers) ? data.providers : [])
   modelBreakdown.set(Array.isArray(data.modelBreakdown) ? data.modelBreakdown : [])
   dailyTrend.set(Array.isArray(data.dailyTrend) ? data.dailyTrend.slice(-7) : [])
@@ -106,7 +133,7 @@ async function syncCloudNow(): Promise<void> {
     }
   }
   catch {
-    notice.set('Offline — could not sync.')
+    notice.set('Offline: could not sync.')
   }
   finally {
     syncing.set(false)
@@ -190,6 +217,16 @@ onMount(() => {
         </Pressable>
       </View>
 
+      {{-- Monthly AI Spend Budget (30d) --}}
+      <View :if="budget()" class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass" testID="mobile-lb-budget">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Monthly AI Spend Budget (30d)</Text>
+          <Text :class="budgetStatus() === 'exceeded' ? 'text-[12px] font-semibold text-[#FF453A]' : budgetStatus() === 'warning' ? 'text-[12px] font-semibold text-[#FF9F0A]' : 'text-[12px] font-semibold text-[#30D158]'" :text="budgetStatusLabel()" />
+        </View>
+        <Text class="font-mono font-semibold tabular-nums text-[15px] text-slate-900 dark:text-white" :text="budgetHeadline()" />
+        <Text class="font-mono text-[12px] text-slate-600 dark:text-white/65" :text="budgetSubline()" />
+      </View>
+
       {{-- Provider Breakdown --}}
       <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Provider Breakdown</Text>
@@ -234,7 +271,7 @@ onMount(() => {
       {{-- Empty State --}}
       <View :if="!hasAccounts()" class="flex-col gap-3 p-5 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-bold text-[17px] text-slate-900 dark:text-white">Connect team AI accounts</Text>
-        <Text class="text-[13px] text-slate-600 dark:text-white/70">Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini in Settings so team usage streams live.</Text>
+        <Text class="text-[13px] text-slate-600 dark:text-white/70">Link Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, or Cursor IDE in Settings so team usage streams live.</Text>
         <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#0A84FF] rounded-xl" @click="openRoute('/settings')">
           <Text class="font-semibold text-[15px] text-white">Open AI Account Settings</Text>
         </Pressable>
