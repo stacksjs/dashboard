@@ -1,44 +1,123 @@
 {{-- TVPairing.stx: Zero-typing Apple TV onboarding via Bonjour LAN discovery + 6-character Pairing Code + Instant Demo. --}}
 <script client>
+import {
+  hydrateNativeConnection,
+  nativeApiFetch,
+  saveNativeConnection,
+  savePairedTvBoardSlug,
+} from '../../functions/native-client'
+
 const pairingCode = state('LOADING')
 const servers = state<Array<{ name: string; host: string; port: number }>>([])
 const statusMsg = state('Discovering Stacks Dashboard servers on your Wi-Fi...')
+const pairedBoard = state('')
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+function stopPoll(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+function openWallboard(): void {
+  stopPoll()
+  const c = (globalThis as any).craft
+  if (c?.navigation?.replace) c.navigation.replace('TV')
+  else c?.navigation?.push?.('TV')
+}
+
+async function pollStatus(code: string): Promise<void> {
+  if (!code) return
+  try {
+    const res = await nativeApiFetch(`/api/tv/pair/${encodeURIComponent(code)}/status`)
+    if (!res.ok) return
+    const data = await res.json() as { status?: string; boardSlug?: string }
+    if (data.status === 'paired') {
+      const slug = (data.boardSlug || 'studio').trim() || 'studio'
+      pairedBoard.set(slug)
+      await savePairedTvBoardSlug(slug)
+      statusMsg.set(`Paired to "${slug}"! Opening wallboard...`)
+      openWallboard()
+    }
+    else if (data.status === 'expired') {
+      stopPoll()
+      statusMsg.set('Code expired. Select Request New Code below.')
+    }
+  }
+  catch {}
+}
 
 async function requestCode(): Promise<void> {
+  stopPoll()
+  pairingCode.set('......')
   try {
-    const res = await fetch('/api/tv/pair/start', {
+    const res = await nativeApiFetch('/api/tv/pair/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ deviceName: 'Apple TV 4K', platform: 'tvos' }),
     })
     const data = await res.json() as { code?: string }
-    if (data.code) {
+    if (res.ok && data.code) {
       pairingCode.set(data.code)
-      statusMsg.set('Open Stacks Dashboard on Web or Mac -> Pair Apple TV and enter this code.')
+      statusMsg.set('Open Stacks Dashboard on Web, Mac, or iPhone -> Settings -> Pair Apple TV and enter this code.')
+      const code = data.code
+      pollTimer = setInterval(() => { void pollStatus(code) }, 1500)
+      void pollStatus(code)
+    }
+    else {
+      pairingCode.set('DEMO')
+      statusMsg.set('No LAN server detected yet - select Launch Wallboard below.')
     }
   }
   catch {
     pairingCode.set('DEMO')
-    statusMsg.set('No LAN server detected yet - select Launch Instant Demo Wallboard below.')
+    statusMsg.set('No LAN server detected yet - select Launch Wallboard below.')
+  }
+}
+
+async function connectServer(srv: { name: string; host: string; port: number }): Promise<void> {
+  try {
+    await saveNativeConnection(`http://${srv.host}:${srv.port}`)
+    statusMsg.set(`Connected to ${srv.name} (${srv.host}:${srv.port}). Requesting code...`)
+    await requestCode()
+  }
+  catch {
+    statusMsg.set('Could not connect to selected LAN server.')
   }
 }
 
 onMount(() => {
-  void requestCode()
+  let cancelled = false
+  void hydrateNativeConnection().then(() => {
+    if (!cancelled) void requestCode()
+  })
   const c = (globalThis as any).craft
   const unsub = c?.bonjour?.browse?.('_stacks-dash._tcp', (found: Array<{ name: string; host: string; port: number }>) => {
-    servers.set(found)
-    if (found.length > 0) statusMsg.set(`Found ${found.length} Stacks Dashboard server(s) on your network.`)
+    const list = Array.isArray(found) ? found : []
+    servers.set(list)
+    if (list.length > 0) statusMsg.set(`Found ${list.length} Stacks Dashboard server(s) on your network.`)
   })
-  return () => unsub?.()
+  return () => {
+    cancelled = true
+    stopPoll()
+    unsub?.()
+  }
 })
 </script>
 
-<SafeAreaView class="flex-1 flex-col gap-8 items-center justify-center bg-[#07090F]">
+<SafeAreaView class="flex-1 flex-col gap-8 items-center justify-center bg-[#07090F]" testID="tvos-pairing-screen">
   <Text class="font-bold text-[48px] text-white">Connect Stacks Dashboard</Text>
-  <View class="gap-4 items-center p-10 bg-[#10141F] border border-indigo-400/30 rounded-3xl" material="glass">
+  <View class="gap-5 items-center p-10 bg-[#10141F] border border-indigo-400/30 rounded-3xl" material="glass">
     <Text class="text-[20px] text-slate-400 tracking-widest uppercase">Pairing Code</Text>
-    <Text class="font-bold font-mono text-[76px] text-indigo-300 tracking-widest" :text="pairingCode()" />
-    <Text class="text-[22px] text-slate-300" :text="statusMsg()" />
+    <Text class="font-bold font-mono text-[76px] text-indigo-300 tracking-widest" :text="pairingCode()" testID="tvos-standalone-pair-code" />
+    <Text class="text-[22px] text-center text-slate-300" :text="statusMsg()" />
+    <View :if="servers().length > 0" class="flex-row flex-wrap gap-3 justify-center">
+      <Button :for="srv in servers()" :key="srv.host" :title="`${srv.name} (${srv.host}:${srv.port})`" @click="connectServer(srv)" />
+    </View>
+    <View class="flex-row gap-4">
+      <Button title="Request New Code" @click="requestCode()" />
+      <Button title="Launch Wallboard" @click="openWallboard()" />
+    </View>
   </View>
 </SafeAreaView>

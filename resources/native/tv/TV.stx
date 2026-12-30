@@ -1,5 +1,13 @@
 {{-- TV.stx: Native 10-foot Apple TV tvOS Stacks HQ · LA Wallboard with live Team AI Leaderboard & Spotlight. --}}
 <script client>
+import {
+  hydrateNativeConnection,
+  nativeApiFetch,
+  nativeEventSourceUrl,
+  saveNativeConnection,
+  savePairedTvBoardSlug,
+} from '../../functions/native-client'
+
 interface TvLeaderboardMember {
   rank: number
   name: string
@@ -132,6 +140,11 @@ const customTiles = state<TvCustomTile[]>([])
 const focusedTile = state('time-weather')
 const spotlightTile = state<string | null>(null)
 const spotlightKind = state<'generic' | 'leaderboard'>('generic')
+const pairingOpen = state(false)
+const pairingCode = state('')
+const pairingStatus = state('Open Settings on Web, Mac, or iPhone -> Pair Apple TV and enter this code.')
+const discoveredServers = state<Array<{ name: string; host: string; port: number }>>([])
+let pairingPollTimer: ReturnType<typeof setInterval> | null = null
 
 function summarizeTileData(tile: { type: string; data: Record<string, any> }): string {
   const d = tile.data ?? {}
@@ -206,7 +219,7 @@ function applyAiLeaderboard(data: Record<string, any>): void {
 
 async function fetchBoards(): Promise<void> {
   try {
-    const res = await fetch('/api/boards', { cache: 'no-store' })
+    const res = await nativeApiFetch('/api/boards')
     if (!res.ok) return
     const data = await res.json() as { boards?: TvBoardSummary[] }
     if (Array.isArray(data.boards) && data.boards.length > 0) {
@@ -227,7 +240,7 @@ function nextBoardSlug(): string {
 async function fetchLeaderboard(win: '24h' | '7d' | '30d' = aiWindow()): Promise<void> {
   aiWindow.set(win)
   try {
-    const res = await fetch(`/api/ai-leaderboard?window=${win}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
     const data = await res.json() as Record<string, any>
     applyAiLeaderboard(data)
@@ -240,7 +253,7 @@ async function fetchBoard(slug: string): Promise<void> {
   const matched = boards().find(b => b.slug === slug)
   if (matched) boardTitle.set(matched.name)
   try {
-    const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/boards/${slug}`)
     if (!res.ok) return
     const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
     if (board.name) boardTitle.set(board.name)
@@ -341,7 +354,95 @@ async function fetchBoard(slug: string): Promise<void> {
   }
 }
 
+function stopPairingPoll(): void {
+  if (pairingPollTimer) {
+    clearInterval(pairingPollTimer)
+    pairingPollTimer = null
+  }
+}
+
+async function pollPairingOnce(code: string): Promise<void> {
+  if (!code || !pairingOpen()) return
+  try {
+    const res = await nativeApiFetch(`/api/tv/pair/${encodeURIComponent(code)}/status`)
+    if (!res.ok) return
+    const data = await res.json() as { status?: string; boardSlug?: string }
+    if (data.status === 'paired') {
+      const slug = (data.boardSlug || 'studio').trim() || 'studio'
+      stopPairingPoll()
+      await savePairedTvBoardSlug(slug)
+      pairingStatus.set(`Paired to "${slug}"! Loading wallboard...`)
+      pairingOpen.set(false)
+      const c = (globalThis as any).craft
+      c?.tv?.setHasDismissibleLayer?.(false)
+      await fetchBoards()
+      await fetchBoard(slug)
+      await fetchLeaderboard(aiWindow())
+    }
+    else if (data.status === 'expired') {
+      stopPairingPoll()
+      pairingStatus.set('Pairing code expired. Select New Code to generate another.')
+    }
+  }
+  catch {}
+}
+
+async function startPairingCode(): Promise<void> {
+  stopPairingPoll()
+  pairingCode.set('......')
+  pairingStatus.set('Requesting 6-character pairing code...')
+  try {
+    const res = await nativeApiFetch('/api/tv/pair/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceName: 'Apple TV 4K', platform: 'tvos' }),
+    })
+    const data = await res.json() as { code?: string; error?: string }
+    if (res.ok && data.code) {
+      pairingCode.set(data.code)
+      pairingStatus.set('Open Web, Mac, or iPhone Settings -> Pair Apple TV and enter this code.')
+      const code = data.code
+      pairingPollTimer = setInterval(() => {
+        void pollPairingOnce(code)
+      }, 1500)
+      void pollPairingOnce(code)
+    }
+    else {
+      pairingCode.set('OFFLINE')
+      pairingStatus.set(data.error || 'Could not reach Dashboard server.')
+    }
+  }
+  catch {
+    pairingCode.set('OFFLINE')
+    pairingStatus.set('No Dashboard server reachable yet. Check LAN server or use Demo mode.')
+  }
+}
+
+async function selectDiscoveredServer(srv: { name: string; host: string; port: number }): Promise<void> {
+  try {
+    await saveNativeConnection(`http://${srv.host}:${srv.port}`)
+    pairingStatus.set(`Connected to ${srv.name} (${srv.host}:${srv.port}).`)
+    await fetchBoards()
+    await fetchBoard(activeBoard())
+    await startPairingCode()
+  }
+  catch {
+    pairingStatus.set('Could not connect to selected LAN server.')
+  }
+}
+
+function openPairing(): void {
+  spotlightTile.set(null)
+  spotlightKind.set('generic')
+  pairingOpen.set(true)
+  const c = (globalThis as any).craft
+  c?.tv?.setHasDismissibleLayer?.(true)
+  void startPairingCode()
+}
+
 function openSpotlight(tileName: string, kind: 'generic' | 'leaderboard' = 'generic'): void {
+  stopPairingPoll()
+  pairingOpen.set(false)
   spotlightKind.set(kind)
   spotlightTile.set(tileName)
   if (kind === 'leaderboard') void fetchLeaderboard(aiWindow())
@@ -350,6 +451,8 @@ function openSpotlight(tileName: string, kind: 'generic' | 'leaderboard' = 'gene
 }
 
 function closeOverlays(): void {
+  stopPairingPoll()
+  pairingOpen.set(false)
   spotlightTile.set(null)
   spotlightKind.set('generic')
   const c = (globalThis as any).craft
@@ -365,32 +468,42 @@ onMount(() => {
   }, 30_000)
   const c = (globalThis as any).craft
   void c?.tv?.setKeepAwake?.(true)
-  void fetchBoards()
-  void fetchBoard('studio')
-  void fetchLeaderboard('24h')
-
   let es: any = null
-  if (typeof EventSource === 'function') {
-    try {
-      es = new EventSource('/api/boards/studio/stream')
-      es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
-        try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
-        catch {}
-      })
-      es.addEventListener('tile.updated', () => {
-        void fetchBoard(activeBoard())
-      })
-      es.addEventListener('board.updated', () => {
-        void fetchBoards()
-        void fetchBoard(activeBoard())
-      })
+  let cancelled = false
+
+  void hydrateNativeConnection().then((conn) => {
+    if (cancelled) return
+    const initialSlug = conn.tvBoardSlug || 'studio'
+    void fetchBoards()
+    void fetchBoard(initialSlug)
+    void fetchLeaderboard('24h')
+
+    if (typeof EventSource === 'function') {
+      try {
+        es = new EventSource(nativeEventSourceUrl(`/api/boards/${encodeURIComponent(initialSlug)}/stream`))
+        es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
+          try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
+          catch {}
+        })
+        es.addEventListener('tile.updated', () => {
+          void fetchBoard(activeBoard())
+        })
+        es.addEventListener('board.updated', () => {
+          void fetchBoards()
+          void fetchBoard(activeBoard())
+        })
+      }
+      catch {}
     }
-    catch {}
-  }
+  })
+
+  const unsubBonjour = c?.bonjour?.browse?.('_stacks-dash._tcp', (found: Array<{ name: string; host: string; port: number }>) => {
+    discoveredServers.set(Array.isArray(found) ? found : [])
+  })
 
   const unsubRemote = c?.tv?.onRemotePress?.((ev: { button: string; phase: string }) => {
     if (ev.phase !== 'began') return
-    if (ev.button === 'menu' && spotlightTile()) closeOverlays()
+    if (ev.button === 'menu' && (spotlightTile() || pairingOpen())) closeOverlays()
     else if (ev.button === 'playPause') {
       rotationActive.update(v => !v)
       void fetchBoard(nextBoardSlug())
@@ -398,9 +511,12 @@ onMount(() => {
   })
 
   return () => {
+    cancelled = true
+    stopPairingPoll()
     clearInterval(iv)
     clearInterval(syncIv)
     es?.close?.()
+    unsubBonjour?.()
     unsubRemote?.()
   }
 })
@@ -413,7 +529,10 @@ onMount(() => {
       <Text class="font-bold text-[28px] text-white" :text="boardTitle()" />
       <Text class="font-mono text-[20px] text-white/65" :text="dateText()" />
     </View>
-    <Text class="font-mono text-[#64D2FF] text-[20px]" :text="rotationActive() ? 'Play/Pause: Auto-Rotate On' : 'Play/Pause: Switch Board'" />
+    <View class="flex-row gap-4 items-center">
+      <Text class="font-mono text-[#64D2FF] text-[20px]" :text="rotationActive() ? 'Play/Pause: Auto-Rotate On' : 'Play/Pause: Switch Board'" />
+      <Button title="Pair TV" @click="openPairing()" testID="tvos-pair-button" />
+    </View>
   </View>
 
   {{-- 5x4 Bento Grid for Studio Board --}}
@@ -704,6 +823,27 @@ onMount(() => {
 
       <Text :if="spotlightKind() !== 'leaderboard'" class="text-[22px] text-white/75">Press Menu on the Siri Remote to dismiss this detail view, or Play/Pause to switch boards.</Text>
       <Button title="Close Detail" @click="closeOverlays()" />
+    </View>
+  </View>
+
+  <View
+    :if="pairingOpen()"
+    class="absolute inset-0 items-center justify-center p-16 bg-black/85"
+    material="glass"
+    testID="tvos-pairing-modal"
+  >
+    <View class="flex-col gap-6 items-center p-12 w-[1040px] bg-[#11131C]/95 border border-indigo-400/35 rounded-3xl" material="glass">
+      <Text class="font-bold text-[38px] text-white">Pair Apple TV to Wallboard</Text>
+      <Text class="text-[18px] text-slate-400 tracking-widest uppercase">6-Character Pairing Code</Text>
+      <Text class="font-bold font-mono text-[84px] text-indigo-300 tracking-widest" :text="pairingCode()" testID="tvos-pair-code" />
+      <Text class="text-[22px] text-center text-white/85" :text="pairingStatus()" />
+      <View :if="discoveredServers().length > 0" class="flex-row flex-wrap gap-3 justify-center">
+        <Button :for="srv in discoveredServers()" :key="srv.host" :title="`Connect: ${srv.name} (${srv.host})`" @click="selectDiscoveredServer(srv)" />
+      </View>
+      <View class="flex-row gap-4">
+        <Button title="New Code" @click="startPairingCode()" />
+        <Button title="Close" @click="closeOverlays()" />
+      </View>
     </View>
   </View>
 </SafeAreaView>

@@ -9,14 +9,17 @@ import { openDashboardDb, seedDashboardDatabase } from '../../app/Dashboard/Data
 
 const ROOT = resolve(import.meta.dir, '../..')
 
-function createMockApi(db: ReturnType<typeof openDashboardDb>) {
+function createMockApi(
+  db: ReturnType<typeof openDashboardDb>,
+  opts?: { adminToken?: string; collectorOptions?: { homeDir?: string } },
+) {
   return async (path: string, init: { method?: string; body?: any; headers?: Record<string, string> }) => {
     const req = new Request(`http://127.0.0.1:3280${path}`, {
       method: init.method ?? 'GET',
       headers: init.headers,
       body: init.body !== undefined ? (typeof init.body === 'string' ? init.body : JSON.stringify(init.body)) : undefined,
     })
-    const res = await handleDashboardApiRequest(req, db)
+    const res = await handleDashboardApiRequest(req, db, opts)
     const text = await res.text()
     try { return JSON.parse(text) }
     catch { return text }
@@ -167,6 +170,7 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Growth HQ')), 'mobile settings loads dynamic boards for management')
       expect(settingsScreen.byTestID('mobile-integrations-card')).toBeDefined()
       expect(settingsScreen.byTestID('mobile-boards-card')).toBeDefined()
+      expect(settingsScreen.byTestID('mobile-server-card')).toBeDefined()
       expect(settingsScreen.mutationErrors).toEqual([])
     }
     finally {
@@ -221,11 +225,17 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       const desktopSettings = mountNativeScreen(desktopBundle.code!, 'Settings', {
         platform: 'macos',
         colorScheme: 'dark',
-        api: createMockApi(db),
+        apiBase: 'https://dash.stacksjs.com',
+        storage: { 'dashboard.serverUrl': 'https://dash.stacksjs.com' },
+        secureStorage: { 'dashboard.apiToken': 'studio-token-77' },
+        api: createMockApi(db, { adminToken: 'studio-token-77', collectorOptions: { homeDir: '/nonexistent-test-home' } }),
       })
-      await desktopSettings.waitFor(() => desktopSettings.texts().some(t => t.includes('Stacks HQ')), 'desktop settings loads boards and integrations')
+      await desktopSettings.waitFor(() => desktopSettings.texts().some(t => t.includes('Stacks HQ')), 'desktop settings loads boards with Keychain token')
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-local-doctor')), 'desktop settings displays local-doctor summary')
       expect(desktopSettings.byTestID('desktop-integrations-card')).toBeDefined()
       expect(desktopSettings.byTestID('desktop-boards-card')).toBeDefined()
+      expect(desktopSettings.byTestID('desktop-server-card')).toBeDefined()
+      expect(desktopSettings.texts().some(t => t.includes('Token Stored in Keychain'))).toBe(true)
       expect(desktopSettings.mutationErrors).toEqual([])
 
       const tvScreen = mountNativeScreen(tvBundle.code!, 'TV', {
@@ -239,6 +249,25 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       expect(aiTile).toBeDefined()
       tvScreen.press(aiTile!)
       await tvScreen.waitFor(() => Boolean(tvScreen.byTestID('tvos-spotlight-modal')), 'tvOS opens AI leaderboard spotlight modal')
+
+      // Trigger live Apple TV pairing modal, confirm code for 'ops', and verify TV switches automatically
+      const pairBtn = tvScreen.byTestID('tvos-pair-button')
+      expect(pairBtn).toBeDefined()
+      tvScreen.press(pairBtn!)
+      await tvScreen.waitFor(() => {
+        const node = tvScreen.byTestID('tvos-pair-code')
+        const code = (node?.children ?? []).filter(c => typeof c === 'string').join('')
+        return /^[A-Z0-9]{6}$/.test(code)
+      }, 'tvOS pairing modal generates 6-char pairing code')
+      const pairCode = (tvScreen.byTestID('tvos-pair-code')?.children ?? []).filter(c => typeof c === 'string').join('')
+      const confirmRes = await handleDashboardApiRequest(new Request(`http://127.0.0.1:3280/api/tv/pair/${pairCode}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ boardSlug: 'ops' }),
+      }), db)
+      expect(confirmRes.status).toBe(200)
+      await tvScreen.waitFor(() => Boolean(tvScreen.byTestID('tvos-ops-grid')), 'tvOS automatically switches to paired Engineering Ops board')
+      expect(tvScreen.byTestID('tvos-pairing-modal')).toBeUndefined()
       expect(tvScreen.mutationErrors).toEqual([])
     }
     finally {
