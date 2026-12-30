@@ -1,10 +1,20 @@
-{{-- Settings.stx: Native macOS AppKit Settings, Team Members, AI Account Connections & Apple TV Pairing. --}}
+{{-- Settings.stx: Native macOS <SettingsWindow> with Rex theme parity, lazy non-active panes, Team AI Accounts & Apple TV Pairing. --}}
 <script client>
 import {
+  clearPreloadedDashboardData,
+  getPreloadedDashboardData,
   hydrateNativeConnection,
   nativeApiFetch,
   saveNativeConnection,
 } from '../../functions/native-client'
+import {
+  APPEARANCE_MODE_OPTIONS,
+  createDashboardAppearance,
+  type DesktopAppearanceMode,
+  getDashboardRexTheme,
+  hydrateDashboardAppearance,
+  resolveDashboardScheme,
+} from '../../functions/native-theme'
 
 interface DesktopAiAccount {
   id: number
@@ -35,6 +45,14 @@ interface DesktopIntegration {
   lastError: string | null
 }
 
+interface DesktopBoardSummary {
+  slug: string
+  name: string
+  columns: number
+  rows: number
+  isDefault: boolean
+}
+
 interface DesktopLocalDoctor {
   provider: string
   name: string
@@ -43,6 +61,36 @@ interface DesktopLocalDoctor {
   tokens24h: string
   tokens7d: string
   estimatedCost7d: string
+}
+
+const appearance = createDashboardAppearance()
+const appearanceMode = state<DesktopAppearanceMode>(appearance.selectedAppearanceMode())
+const lightPaletteId = state<string>(appearance.selectedTheme('light'))
+const darkPaletteId = state<string>(appearance.selectedTheme('dark'))
+const activeScheme = derived(() => resolveDashboardScheme(appearanceMode(), 'dark'))
+const rexTheme = derived(() => {
+  const s = activeScheme()
+  return getDashboardRexTheme(appearance, s, s === 'light' ? lightPaletteId() : darkPaletteId())
+})
+const activePaletteId = derived(() => (activeScheme() === 'light' ? lightPaletteId() : darkPaletteId()))
+const paletteSwatches = derived(() => appearance.themeSwatches(activeScheme()).slice(0, 12))
+
+// Lazy pane mounting: only the initial active pane mounts on open so Settings launches with zero lag.
+const activePane = state('ai-accounts')
+const mountedPanes = state<Record<string, boolean>>({ 'ai-accounts': true })
+
+function isPaneMounted(paneId: string): boolean {
+  return Boolean(mountedPanes()[paneId])
+}
+
+function onPaneChange(ev: unknown): void {
+  const obj = ev as { id?: string; detail?: { id?: string } } | null
+  const id = typeof ev === 'string' ? ev : String(obj?.id ?? obj?.detail?.id ?? '')
+  if (!id) return
+  activePane.set(id)
+  if (!mountedPanes()[id]) {
+    mountedPanes.set({ ...mountedPanes(), [id]: true })
+  }
 }
 
 const serverUrl = state('')
@@ -67,14 +115,6 @@ const editingMember = state(false)
 const editMemberName = state('')
 const editMemberGithub = state('')
 const editMemberRole = state('')
-
-interface DesktopBoardSummary {
-  slug: string
-  name: string
-  columns: number
-  rows: number
-  isDefault: boolean
-}
 
 const budgetMonthlyUsd = state('')
 const budgetWarnPct = state('80')
@@ -115,6 +155,51 @@ function goBackToWallboard(): void {
   c?.navigation?.back?.()
 }
 
+function selectAppearanceMode(mode: DesktopAppearanceMode): void {
+  appearance.selectAppearanceMode(mode)
+  appearanceMode.set(mode)
+  showNotice(`Appearance set to ${mode}.`)
+}
+
+function selectPalette(id: string): void {
+  const scheme = activeScheme()
+  appearance.selectTheme(scheme, id)
+  if (scheme === 'light') lightPaletteId.set(id)
+  else darkPaletteId.set(id)
+  showNotice(`Theme switched to ${id}.`)
+}
+
+function hydrateFromPreload(): void {
+  const snap = getPreloadedDashboardData()
+  if (snap.boards.length > 0) {
+    boards.set(snap.boards.map(b => ({
+      slug: b.slug,
+      name: b.name,
+      columns: Number(b.columns ?? 5),
+      rows: Number(b.rows ?? 4),
+      isDefault: Boolean(b.isDefault),
+    })))
+  }
+  if (snap.teamMembers.length > 0) {
+    const list = snap.teamMembers as DesktopTeamMember[]
+    members.set(list)
+    if (!list.some(m => m.id === selectedMemberId())) selectedMemberId.set(list[0]!.id)
+  }
+  if (snap.aiAccounts.length > 0) accounts.set(snap.aiAccounts as DesktopAiAccount[])
+  if (snap.integrations.length > 0) {
+    const list = snap.integrations as DesktopIntegration[]
+    integrations.set(list)
+    const budgetItem = list.find(i => i.provider === 'ai-budget')
+    if (budgetItem) {
+      budgetIntegrationId.set(budgetItem.id)
+      const limit = Number(budgetItem.config?.monthlyBudgetUsd ?? 0)
+      const warn = Number(budgetItem.config?.warnThresholdPct ?? 80)
+      budgetMonthlyUsd.set(limit > 0 ? String(limit) : '')
+      budgetWarnPct.set(Number.isFinite(warn) && warn >= 1 && warn <= 100 ? String(Math.round(warn)) : '80')
+    }
+  }
+}
+
 async function loadLocalDoctor(announce = false): Promise<void> {
   try {
     const res = await nativeApiFetch('/api/ai-accounts/local-doctor')
@@ -149,7 +234,7 @@ async function loadTeamData(): Promise<void> {
     }
     if (mRes.status === 401 || aRes.status === 401 || iRes.status === 401) {
       authLocked.set(true)
-      showNotice('Server requires DASHBOARD_API_TOKEN. Save it in Team Server Connection below.', true)
+      showNotice('Server requires DASHBOARD_API_TOKEN. Save it in Server & Apple TV.', true)
       return
     }
     authLocked.set(false)
@@ -194,6 +279,7 @@ async function saveServerConnection(): Promise<void> {
     serverUrl.set(saved.serverUrl)
     hasStoredToken.set(saved.hasToken)
     apiTokenInput.set('')
+    clearPreloadedDashboardData()
     const healthRes = await nativeApiFetch('/api/health')
     if (!healthRes.ok) {
       showNotice(`Saved server, but /api/health returned HTTP ${healthRes.status}.`, true)
@@ -211,6 +297,7 @@ async function clearServerToken(): Promise<void> {
   const saved = await saveNativeConnection(serverUrl(), '')
   hasStoredToken.set(saved.hasToken)
   apiTokenInput.set('')
+  clearPreloadedDashboardData()
   await loadTeamData()
   showNotice('Cleared stored DASHBOARD_API_TOKEN from Keychain.')
 }
@@ -220,6 +307,7 @@ async function resetServerConnection(): Promise<void> {
   serverUrl.set(saved.serverUrl)
   hasStoredToken.set(saved.hasToken)
   apiTokenInput.set('')
+  clearPreloadedDashboardData()
   await loadTeamData()
   showNotice('Reset to local embedded Dashboard agent.')
 }
@@ -531,172 +619,247 @@ async function confirmTvPairing(): Promise<void> {
 }
 
 onMount(() => {
-  void hydrateNativeConnection().then((conn) => {
+  hydrateFromPreload()
+  void Promise.all([
+    hydrateNativeConnection(),
+    hydrateDashboardAppearance(appearance),
+  ]).then(([conn, look]) => {
     serverUrl.set(conn.serverUrl)
     hasStoredToken.set(conn.hasToken)
+    appearanceMode.set(look.mode)
+    lightPaletteId.set(look.lightTheme)
+    darkPaletteId.set(look.darkTheme)
     void loadTeamData()
   })
 })
 </script>
 
-<ScrollView class="flex-1 bg-[#07090F]" testID="macos-settings">
-  <View class="flex-col gap-5 p-6">
-    <View class="flex-row items-center justify-between">
-      <View class="flex-row gap-3 items-center">
+<View class="flex-1" testID="macos-settings">
+  <SettingsWindow
+    title="Settings"
+    initialPane="ai-accounts"
+    storageKey="stacks-dashboard-settings"
+    :theme="rexTheme()"
+    @pane="onPaneChange($event)"
+  >
+    <template #account>
+      <View class="flex-col gap-2">
         <Button title="← Wallboard" @click="goBackToWallboard()" />
-        <Text class="font-semibold text-[20px] text-white">Settings &amp; Team AI Accounts</Text>
+        <Text :if="notice()" :class="noticeIsError() ? 'text-[11px] text-[#FF453A]' : 'text-[11px] text-[#30D158]'" :text="notice()" />
       </View>
-      <Text :if="notice()" :class="noticeIsError() ? 'text-[12px] text-[#FF453A]' : 'text-[12px] text-[#30D158]'" :text="notice()" />
-    </View>
+    </template>
 
-    {{-- Team Member Picker & Add/Edit Member --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[12px] text-white/60 uppercase">Team Members</Text>
-        <Button :if="selectedMember()" :title="editingMember() ? 'Close Edit' : 'Edit Selected'" @click="toggleEditMember()" />
-      </View>
-      <View class="flex-row flex-wrap gap-2">
-        <Button :for="m in members()" :key="m.id" :title="selectedMemberId() === m.id ? `● ${m.name} (${m.accounts.length})` : `${m.name} (${m.accounts.length})`" @click="selectMember(m)" />
-      </View>
-      <View :if="editingMember() && selectedMember()" class="flex-row gap-2 items-center p-3 bg-white/5 border border-white/10 rounded-xl">
-        <TextInput :value="editMemberName()" @input="editMemberName.set(extractText($event))" placeholder="Display name" testID="desktop-edit-member-name" />
-        <TextInput :value="editMemberGithub()" @input="editMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="desktop-edit-member-github" />
-        <TextInput :value="editMemberRole()" @input="editMemberRole.set(extractText($event))" placeholder="Role" testID="desktop-edit-member-role" />
-        <Button title="Update" @click="saveEditedMember()" />
-        <Button :if="members().length > 1" title="Remove" @click="removeSelectedMember()" />
-      </View>
-      <View class="flex-row gap-2 items-center">
-        <TextInput :value="newMemberName()" @input="newMemberName.set(extractText($event))" placeholder="New member name" testID="desktop-member-name" />
-        <TextInput :value="newMemberGithub()" @input="newMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="desktop-member-github" />
-        <Button title="Add Member" @click="addMember()" />
-      </View>
-    </View>
+    <template #sidebar>
+      <SettingsSidebarItem id="ai-accounts" label="Team & AI Accounts" symbol="cpu" tone="blue" keywords="claude codex gemini antigravity openrouter cursor member" />
+      <SettingsSidebarItem id="appearance" label="Appearance" symbol="paintbrush.fill" tone="purple" keywords="rex theme light dark palette" />
+      <SettingsSidebarItem id="integrations" label="Integrations & Budget" symbol="key.fill" tone="orange" keywords="slack discord github calendar webhook budget" />
+      <SettingsSidebarItem id="boards" label="Wallboards" symbol="rectangle.grid.2x2" tone="green" keywords="studio ops layout grid" />
+      <SettingsSidebarItem id="connection" label="Server & Apple TV" symbol="appletv.fill" tone="indigo" keywords="remote token keychain pairing tvos" />
+    </template>
 
-    {{-- Connect AI Account Card --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[12px] text-white/60 uppercase">Connect AI Account (AES-256-GCM Encrypted)</Text>
-        <Button title="Scan Local CLI" @click="loadLocalDoctor(true)" />
-      </View>
-      <Text :if="localDoctorLine()" class="font-mono text-[#30D158] text-[11px]" :text="localDoctorLine()" testID="desktop-local-doctor" />
-      <View class="flex-row flex-wrap gap-2 items-center">
-        <Button :title="aiProvider() === 'claude' ? '● Claude' : 'Claude'" @click="aiProvider.set('claude')" />
-        <Button :title="aiProvider() === 'codex' ? '● Codex / ChatGPT' : 'Codex / ChatGPT'" @click="aiProvider.set('codex')" />
-        <Button :title="aiProvider() === 'gemini' ? '● Antigravity / Gemini' : 'Antigravity / Gemini'" @click="aiProvider.set('gemini')" />
-        <Button :title="aiProvider() === 'openrouter' ? '● OpenRouter' : 'OpenRouter'" @click="aiProvider.set('openrouter')" />
-        <Button :title="aiProvider() === 'cursor' ? '● Cursor IDE' : 'Cursor IDE'" @click="aiProvider.set('cursor')" />
-      </View>
-      <View class="flex-row gap-2 items-center">
-        <Button :title="aiMode() === 'cloud_api' ? '● Cloud Admin API' : 'Cloud Admin API'" @click="aiMode.set('cloud_api')" />
-        <Button :title="aiMode() === 'local_cli' ? '● Local CLI / Subscription' : 'Local CLI / Subscription'" @click="aiMode.set('local_cli')" />
-      </View>
-      <TextInput :value="aiLabel()" @input="aiLabel.set(extractText($event))" placeholder="Account label (optional)" testID="desktop-ai-label" />
-      <TextInput :if="aiMode() === 'cloud_api'" :value="aiSecret()" @input="aiSecret.set(extractText($event))" placeholder="API Key / OAuth Token (encrypted at rest)" secureTextEntry="true" testID="desktop-ai-secret" />
-      <Text :if="aiMode() === 'local_cli'" class="text-[12px] text-white/65">Collects aggregate token &amp; session counts only; prompts are never read or transmitted.</Text>
-      <Button title="Connect AI Account" @click="connectAccount()" />
-    </View>
+    {{-- Pane 1: Active on initial open (instant hydration from splash preload) --}}
+    <SettingsPane id="ai-accounts" title="Team & AI Accounts" active>
+      <View class="flex-col gap-4" testID="desktop-pane-ai-accounts">
+        <SettingsGroup header="Team Members">
+          <SettingsRow label="Active Member" layout="stacked">
+            <View class="flex-col gap-2.5 w-full">
+              <View class="flex-row flex-wrap gap-2 items-center">
+                <Button :for="m in members()" :key="m.id" :title="selectedMemberId() === m.id ? `● ${m.name} (${m.accounts.length})` : `${m.name} (${m.accounts.length})`" @click="selectMember(m)" />
+                <Button :if="selectedMember()" :title="editingMember() ? 'Close Edit' : 'Edit Selected'" @click="toggleEditMember()" />
+              </View>
+              <View :if="editingMember() && selectedMember()" class="flex-row gap-2 items-center">
+                <TextInput :value="editMemberName()" @input="editMemberName.set(extractText($event))" placeholder="Display name" testID="desktop-edit-member-name" />
+                <TextInput :value="editMemberGithub()" @input="editMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="desktop-edit-member-github" />
+                <TextInput :value="editMemberRole()" @input="editMemberRole.set(extractText($event))" placeholder="Role" testID="desktop-edit-member-role" />
+                <Button title="Update" @click="saveEditedMember()" />
+                <Button :if="members().length > 1" title="Remove" @click="removeSelectedMember()" />
+              </View>
+              <View class="flex-row gap-2 items-center">
+                <TextInput :value="newMemberName()" @input="newMemberName.set(extractText($event))" placeholder="New member name" testID="desktop-member-name" />
+                <TextInput :value="newMemberGithub()" @input="newMemberGithub.set(extractText($event))" placeholder="GitHub handle" testID="desktop-member-github" />
+                <Button title="Add Member" @click="addMember()" />
+              </View>
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
 
-    {{-- One-Line Local CLI Sync Command --}}
-    <View :if="syncCommand()" class="flex-col gap-2 p-4 bg-[#30D158]/15 border border-[#30D158]/40 rounded-2xl" material="glass">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[#30D158] text-[12px] uppercase">One-Line Local CLI Sync Command</Text>
-        <Button title="Copy Command" @click="copySyncCmd()" />
-      </View>
-      <Text class="font-mono text-[11px] text-white" :text="syncCommand()" />
-    </View>
+        <SettingsGroup header="Connect AI Account (AES-256-GCM Encrypted)">
+          <SettingsRow label="Local AI Tools Detected" description="Aggregate token and session counts only; prompts are never read.">
+            <Button title="Scan Local CLI" @click="loadLocalDoctor(true)" />
+          </SettingsRow>
+          <SettingsRow :if="localDoctorLine()" label="Detection Summary" layout="stacked">
+            <Text class="font-mono text-[#30D158] text-[11px]" :text="localDoctorLine()" testID="desktop-local-doctor" />
+          </SettingsRow>
+          <SettingsRow label="Provider & Mode" layout="stacked">
+            <View class="flex-col gap-2.5 w-full">
+              <View class="flex-row flex-wrap gap-2 items-center">
+                <Button :title="aiProvider() === 'claude' ? '● Claude' : 'Claude'" @click="aiProvider.set('claude')" />
+                <Button :title="aiProvider() === 'codex' ? '● Codex / ChatGPT' : 'Codex / ChatGPT'" @click="aiProvider.set('codex')" />
+                <Button :title="aiProvider() === 'gemini' ? '● Antigravity / Gemini' : 'Antigravity / Gemini'" @click="aiProvider.set('gemini')" />
+                <Button :title="aiProvider() === 'openrouter' ? '● OpenRouter' : 'OpenRouter'" @click="aiProvider.set('openrouter')" />
+                <Button :title="aiProvider() === 'cursor' ? '● Cursor IDE' : 'Cursor IDE'" @click="aiProvider.set('cursor')" />
+              </View>
+              <View class="flex-row gap-2 items-center">
+                <Button :title="aiMode() === 'cloud_api' ? '● Cloud Admin API' : 'Cloud Admin API'" @click="aiMode.set('cloud_api')" />
+                <Button :title="aiMode() === 'local_cli' ? '● Local CLI / Subscription' : 'Local CLI / Subscription'" @click="aiMode.set('local_cli')" />
+              </View>
+              <TextInput :value="aiLabel()" @input="aiLabel.set(extractText($event))" placeholder="Account label (optional)" testID="desktop-ai-label" />
+              <TextInput :if="aiMode() === 'cloud_api'" :value="aiSecret()" @input="aiSecret.set(extractText($event))" placeholder="API Key / OAuth Token (encrypted at rest)" secureTextEntry="true" testID="desktop-ai-secret" />
+              <Button title="Connect AI Account" @click="connectAccount()" />
+            </View>
+          </SettingsRow>
+          <SettingsRow :if="syncCommand()" label="One-Line Local CLI Sync Command" layout="stacked">
+            <View class="flex-col gap-2 w-full">
+              <Text class="font-mono text-[#30D158] text-[11px]" :text="syncCommand()" />
+              <Button title="Copy Command" @click="copySyncCmd()" />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
 
-    {{-- Connected Accounts List --}}
-    <View class="flex-col gap-2.5 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[12px] text-white/60 uppercase">Connected Accounts</Text>
-      <Text :if="filteredAccounts().length === 0" class="text-[12px] text-white/55">No AI accounts linked for this member yet.</Text>
-      <View :for="acct in filteredAccounts()" :key="acct.id" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
-        <View class="flex-col gap-0.5">
-          <Text class="font-semibold text-[13px] text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()} (${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'})`" />
-          <Text class="font-mono text-[11px] text-white/60" :text="`Status: ${acct.lastSyncStatus}${acct.secretHint ? ` · Key ${acct.secretHint}` : ''}${acct.lastError ? ` · ${acct.lastError}` : ''}`" />
-        </View>
-        <View class="flex-row gap-1.5">
-          <Button title="Test" @click="testAccount(acct.id)" />
-          <Button title="Sync" @click="syncAccount(acct.id)" />
-          <Button title="CLI Cmd" @click="rotateToken(acct.id)" />
-          <Button title="Remove" @click="disconnectAccount(acct.id)" />
-        </View>
+        <SettingsGroup header="Connected Accounts">
+          <SettingsRow :if="filteredAccounts().length === 0" label="No AI accounts linked for this member yet." />
+          <View :for="acct in filteredAccounts()" :key="acct.id" class="flex-row items-center justify-between p-3">
+            <View class="flex-col gap-0.5">
+              <Text class="font-semibold text-[13px] text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()} (${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'})`" />
+              <Text class="font-mono text-[11px] text-white/60" :text="`Status: ${acct.lastSyncStatus}${acct.secretHint ? ` · Key ${acct.secretHint}` : ''}${acct.lastError ? ` · ${acct.lastError}` : ''}`" />
+            </View>
+            <View class="flex-row gap-1.5">
+              <Button title="Test" @click="testAccount(acct.id)" />
+              <Button title="Sync" @click="syncAccount(acct.id)" />
+              <Button title="CLI Cmd" @click="rotateToken(acct.id)" />
+              <Button title="Remove" @click="disconnectAccount(acct.id)" />
+            </View>
+          </View>
+        </SettingsGroup>
       </View>
-    </View>
+    </SettingsPane>
 
-    {{-- Monthly Team AI Spend Budget (30d) --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[12px] text-white/60 uppercase">Monthly Team AI Spend Budget (30d)</Text>
-      <View class="flex-row gap-2 items-center">
-        <TextInput :value="budgetMonthlyUsd()" @input="budgetMonthlyUsd.set(extractText($event))" placeholder="Budget USD (e.g. 500)" testID="desktop-budget-usd" />
-        <TextInput :value="budgetWarnPct()" @input="budgetWarnPct.set(extractText($event))" placeholder="Alert % (80)" testID="desktop-budget-warn" />
-        <Button title="Save Budget" @click="saveBudget()" />
-        <Button :if="budgetIntegrationId() !== null" title="Clear" @click="clearBudget()" />
-      </View>
-    </View>
+    {{-- Pane 2: Lazy Rex Appearance & Theme Picker (unmounted until opened) --}}
+    <SettingsPane id="appearance" title="Appearance">
+      <View :if="isPaneMounted('appearance')" class="flex-col gap-4" testID="desktop-pane-appearance">
+        <SettingsGroup header="Appearance Mode" footer="Follows Rex surface washes and native macOS window appearance.">
+          <SettingsRow label="Window Appearance" layout="stacked">
+            <View class="flex-row gap-2">
+              <Button
+                :for="opt in APPEARANCE_MODE_OPTIONS"
+                :key="opt.value"
+                :title="appearanceMode() === opt.value ? `● ${opt.label}` : opt.label"
+                @click="selectAppearanceMode(opt.value)"
+              />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
 
-    {{-- Saved Encrypted Integrations & Add New --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass" testID="desktop-integrations-card">
-      <Text class="font-semibold text-[12px] text-white/60 uppercase">Encrypted Integrations (AES-256-GCM)</Text>
-      <View class="flex-row flex-wrap gap-2">
-        <Button :title="intProvider() === 'digest-webhook' ? '● Digest Webhook' : 'Digest Webhook'" @click="intProvider.set('digest-webhook')" />
-        <Button :title="intProvider() === 'github' ? '● GitHub' : 'GitHub'" @click="intProvider.set('github')" />
-        <Button :title="intProvider() === 'calendar' ? '● Calendar ICS' : 'Calendar ICS'" @click="intProvider.set('calendar')" />
-        <Button :title="intProvider() === 'analytics-hq' ? '● AnalyticsHQ' : 'AnalyticsHQ'" @click="intProvider.set('analytics-hq')" />
-        <Button :title="intProvider() === 'log-hq' ? '● LogHQ' : 'LogHQ'" @click="intProvider.set('log-hq')" />
-        <Button :title="intProvider() === 'webhook' ? '● Webhook Token' : 'Webhook Token'" @click="intProvider.set('webhook')" />
+        <SettingsGroup header="Rex Theme Palette">
+          <SettingsRow label="Active Theme Swatch" layout="stacked">
+            <View class="flex-row flex-wrap gap-2">
+              <Button
+                :for="sw in paletteSwatches()"
+                :key="sw.id"
+                :title="activePaletteId() === sw.id ? `● ${sw.label}` : sw.label"
+                @click="selectPalette(sw.id)"
+              />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
       </View>
-      <View class="flex-row gap-2 items-center">
-        <TextInput :value="intLabel()" @input="intLabel.set(extractText($event))" placeholder="Label (optional)" testID="desktop-int-label" />
-        <TextInput :if="intProvider() === 'analytics-hq' || intProvider() === 'log-hq'" :value="intUrl()" @input="intUrl.set(extractText($event))" placeholder="https://api.example.com/metrics" testID="desktop-int-url" />
-        <TextInput :value="intSecret()" @input="intSecret.set(extractText($event))" placeholder="Secret, Token, ICS URL, or Webhook URL" secureTextEntry="true" testID="desktop-int-secret" />
-        <Button title="Encrypt & Save" @click="saveIntegration()" />
-      </View>
-      <Text :if="integrations().length === 0" class="text-[12px] text-white/55">No encrypted tile integrations saved yet (GitHub, Calendar ICS, Slack/Discord Digest, Webhook).</Text>
-      <View :for="item in integrations()" :key="item.id" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
-        <View class="flex-col gap-0.5">
-          <Text class="font-semibold text-[13px] text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
-          <Text class="font-mono text-[11px] text-white/60" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
-        </View>
-        <View class="flex-row gap-1.5">
-          <Button title="Test" @click="testIntegration(item.id)" />
-          <Button title="Remove" @click="removeIntegration(item.id)" />
-        </View>
-      </View>
-    </View>
+    </SettingsPane>
 
-    {{-- Manage Boards --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass" testID="desktop-boards-card">
-      <Text class="font-semibold text-[12px] text-white/60 uppercase">Manage Wallboards</Text>
-      <View class="flex-row gap-2 items-center">
-        <TextInput :value="newBoardName()" @input="newBoardName.set(extractText($event))" placeholder="New board name (e.g. Growth)" testID="desktop-board-name" />
-        <TextInput :value="newBoardCols()" @input="newBoardCols.set(extractText($event))" placeholder="Cols (5)" />
-        <TextInput :value="newBoardRows()" @input="newBoardRows.set(extractText($event))" placeholder="Rows (4)" />
-        <Button title="Create Board" @click="createBoard()" />
-      </View>
-      <View :for="b in boards()" :key="b.slug" class="flex-row items-center justify-between p-2.5 bg-white/5 border border-white/10 rounded-xl">
-        <Text class="font-semibold text-[13px] text-white" :text="`${b.name} (${b.columns}x${b.rows})`" />
-        <Button :if="!b.isDefault" title="Delete" @click="removeBoard(b.slug)" />
-      </View>
-    </View>
+    {{-- Pane 3: Lazy Integrations & Monthly Budget (unmounted until opened) --}}
+    <SettingsPane id="integrations" title="Integrations & Budget">
+      <View :if="isPaneMounted('integrations')" class="flex-col gap-4" testID="desktop-integrations-card">
+        <SettingsGroup header="Monthly Team AI Spend Budget (30d)">
+          <SettingsRow label="Budget & Warning Threshold" layout="stacked">
+            <View class="flex-row gap-2 items-center">
+              <TextInput :value="budgetMonthlyUsd()" @input="budgetMonthlyUsd.set(extractText($event))" placeholder="Budget USD (e.g. 500)" testID="desktop-budget-usd" />
+              <TextInput :value="budgetWarnPct()" @input="budgetWarnPct.set(extractText($event))" placeholder="Alert % (80)" testID="desktop-budget-warn" />
+              <Button title="Save Budget" @click="saveBudget()" />
+              <Button :if="budgetIntegrationId() !== null" title="Clear" @click="clearBudget()" />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
 
-    {{-- Server URL, Keychain Admin Token & Apple TV Pairing --}}
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass" testID="desktop-server-card">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[12px] text-slate-400 uppercase">Team Server Connection &amp; Admin Token</Text>
-        <Text :class="authLocked() ? 'font-mono text-[11px] text-[#FF9F0A]' : hasStoredToken() ? 'font-mono text-[11px] text-[#30D158]' : 'font-mono text-[11px] text-white/60'" :text="authLocked() ? 'Admin Token Required' : hasStoredToken() ? 'Token Stored in Keychain' : 'Local / Open Access'" />
+        <SettingsGroup header="Encrypted Integrations (AES-256-GCM)">
+          <SettingsRow label="Add Integration" layout="stacked">
+            <View class="flex-col gap-2.5 w-full">
+              <View class="flex-row flex-wrap gap-2">
+                <Button :title="intProvider() === 'digest-webhook' ? '● Digest Webhook' : 'Digest Webhook'" @click="intProvider.set('digest-webhook')" />
+                <Button :title="intProvider() === 'github' ? '● GitHub' : 'GitHub'" @click="intProvider.set('github')" />
+                <Button :title="intProvider() === 'calendar' ? '● Calendar ICS' : 'Calendar ICS'" @click="intProvider.set('calendar')" />
+                <Button :title="intProvider() === 'analytics-hq' ? '● AnalyticsHQ' : 'AnalyticsHQ'" @click="intProvider.set('analytics-hq')" />
+                <Button :title="intProvider() === 'log-hq' ? '● LogHQ' : 'LogHQ'" @click="intProvider.set('log-hq')" />
+                <Button :title="intProvider() === 'webhook' ? '● Webhook Token' : 'Webhook Token'" @click="intProvider.set('webhook')" />
+              </View>
+              <View class="flex-row gap-2 items-center">
+                <TextInput :value="intLabel()" @input="intLabel.set(extractText($event))" placeholder="Label (optional)" testID="desktop-int-label" />
+                <TextInput :if="intProvider() === 'analytics-hq' || intProvider() === 'log-hq'" :value="intUrl()" @input="intUrl.set(extractText($event))" placeholder="https://api.example.com/metrics" testID="desktop-int-url" />
+                <TextInput :value="intSecret()" @input="intSecret.set(extractText($event))" placeholder="Secret, Token, ICS URL, or Webhook URL" secureTextEntry="true" testID="desktop-int-secret" />
+                <Button title="Encrypt & Save" @click="saveIntegration()" />
+              </View>
+            </View>
+          </SettingsRow>
+          <SettingsRow :if="integrations().length === 0" label="No encrypted tile integrations saved yet." />
+          <View :for="item in integrations()" :key="item.id" class="flex-row items-center justify-between p-3">
+            <View class="flex-col gap-0.5">
+              <Text class="font-semibold text-[13px] text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
+              <Text class="font-mono text-[11px] text-white/60" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
+            </View>
+            <View class="flex-row gap-1.5">
+              <Button title="Test" @click="testIntegration(item.id)" />
+              <Button title="Remove" @click="removeIntegration(item.id)" />
+            </View>
+          </View>
+        </SettingsGroup>
       </View>
-      <TextInput :value="serverUrl()" @input="serverUrl.set(extractText($event))" placeholder="Blank = embedded agent, or https://dash.stacksjs.com" testID="desktop-server-url" />
-      <TextInput :value="apiTokenInput()" @input="apiTokenInput.set(extractText($event))" placeholder="Optional DASHBOARD_API_TOKEN (saved to Keychain)" secureTextEntry="true" testID="desktop-api-token" />
-      <View class="flex-row gap-2">
-        <Button title="Save &amp; Test" @click="saveServerConnection()" />
-        <Button :if="hasStoredToken()" title="Clear Token" @click="clearServerToken()" />
-        <Button :if="serverUrl()" title="Reset to Local" @click="resetServerConnection()" />
+    </SettingsPane>
+
+    {{-- Pane 4: Lazy Manage Wallboards (unmounted until opened) --}}
+    <SettingsPane id="boards" title="Wallboards">
+      <View :if="isPaneMounted('boards')" class="flex-col gap-4" testID="desktop-boards-card">
+        <SettingsGroup header="Manage Wallboards">
+          <SettingsRow label="Create Board" layout="stacked">
+            <View class="flex-row gap-2 items-center">
+              <TextInput :value="newBoardName()" @input="newBoardName.set(extractText($event))" placeholder="New board name (e.g. Growth)" testID="desktop-board-name" />
+              <TextInput :value="newBoardCols()" @input="newBoardCols.set(extractText($event))" placeholder="Cols (5)" />
+              <TextInput :value="newBoardRows()" @input="newBoardRows.set(extractText($event))" placeholder="Rows (4)" />
+              <Button title="Create Board" @click="createBoard()" />
+            </View>
+          </SettingsRow>
+          <View :for="b in boards()" :key="b.slug" class="flex-row items-center justify-between p-3">
+            <Text class="font-semibold text-[13px] text-white" :text="`${b.name} (${b.columns}x${b.rows})`" />
+            <Button :if="!b.isDefault" title="Delete" @click="removeBoard(b.slug)" />
+          </View>
+        </SettingsGroup>
       </View>
-    </View>
-    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[12px] text-slate-400 uppercase">Pair Apple TV (6-Character Code)</Text>
-      <TextInput :value="pairCode()" @input="pairCode.set(extractText($event))" placeholder="ABCD12" testID="desktop-tv-code" />
-      <Button title="Confirm Apple TV Pairing" @click="confirmTvPairing()" />
-    </View>
-  </View>
-</ScrollView>
+    </SettingsPane>
+
+    {{-- Pane 5: Lazy Team Server, Keychain Token & Apple TV Pairing (unmounted until opened) --}}
+    <SettingsPane id="connection" title="Server & Apple TV">
+      <View :if="isPaneMounted('connection')" class="flex-col gap-4" testID="desktop-server-card">
+        <SettingsGroup header="Team Server Connection & Admin Token">
+          <SettingsRow label="Connection Status" :value="authLocked() ? 'Admin Token Required' : hasStoredToken() ? 'Token Stored in Keychain' : 'Local / Open Access'" />
+          <SettingsRow label="Server URL & Keychain Token" layout="stacked">
+            <View class="flex-col gap-2.5 w-full">
+              <TextInput :value="serverUrl()" @input="serverUrl.set(extractText($event))" placeholder="Blank = embedded agent, or https://dash.stacksjs.com" testID="desktop-server-url" />
+              <TextInput :value="apiTokenInput()" @input="apiTokenInput.set(extractText($event))" placeholder="Optional DASHBOARD_API_TOKEN (saved to Keychain)" secureTextEntry="true" testID="desktop-api-token" />
+              <View class="flex-row gap-2">
+                <Button title="Save & Test" @click="saveServerConnection()" />
+                <Button :if="hasStoredToken()" title="Clear Token" @click="clearServerToken()" />
+                <Button :if="serverUrl()" title="Reset to Local" @click="resetServerConnection()" />
+              </View>
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup header="Pair Apple TV (6-Character Code)">
+          <SettingsRow label="Apple TV Code" layout="stacked">
+            <View class="flex-row gap-2 items-center">
+              <TextInput :value="pairCode()" @input="pairCode.set(extractText($event))" placeholder="ABCD12" testID="desktop-tv-code" />
+              <Button title="Confirm Apple TV Pairing" @click="confirmTvPairing()" />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
+      </View>
+    </SettingsPane>
+  </SettingsWindow>
+</View>

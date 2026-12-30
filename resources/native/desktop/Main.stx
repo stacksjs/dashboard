@@ -1,11 +1,22 @@
 {{-- Main.stx: Native macOS AppKit Stacks HQ · LA Wallboard with live Team AI Leaderboard & Settings parity. --}}
 <script client>
+import { useLaunchSplash } from '@stacksjs/stx/native'
 import {
   getNativeServerLabel,
-  hydrateNativeConnection,
+  getPreloadedDashboardData,
   nativeApiFetch,
   nativeEventSourceUrl,
+  preloadDashboardData,
+  setPreloadedBoard,
+  setPreloadedLeaderboard,
 } from '../../functions/native-client'
+import {
+  createDashboardAppearance,
+  DASHBOARD_LAUNCH_GLYPHS,
+  getDashboardRexTheme,
+  hydrateDashboardAppearance,
+  resolveDashboardScheme,
+} from '../../functions/native-theme'
 
 interface DesktopLeaderboardMember {
   id: number
@@ -75,6 +86,18 @@ const boards = state<DesktopBoardSummary[]>([
   { slug: 'studio', name: 'Stacks HQ · LA' },
   { slug: 'ops', name: 'Engineering Ops' },
 ])
+const appearance = createDashboardAppearance()
+const rexScheme = state<'light' | 'dark'>(resolveDashboardScheme(appearance.selectedAppearanceMode(), 'dark'))
+const rexPalette = state<string>(appearance.selectedTheme(rexScheme()))
+const rexTheme = derived(() => getDashboardRexTheme(appearance, rexScheme(), rexPalette()))
+const launch = useLaunchSplash(() => ({
+  scheme: rexScheme(),
+  backgroundHex: rexTheme().backgroundHex,
+  darkStartRgb: [0, 38, 100],
+  lightStartRgb: [0, 45, 114],
+  glyphs: DASHBOARD_LAUNCH_GLYPHS,
+}))
+const splash = derived(() => launch.visuals())
 const activeBoard = state<string>('studio')
 const boardTitle = state('Stacks HQ · LA')
 const statusText = state('Live · Embedded Agent')
@@ -241,6 +264,7 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = leaderboardWindow()):
     const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
     const data = await res.json() as Record<string, any>
+    if (win === '24h') setPreloadedLeaderboard(data)
     applyAiLeaderboard(data)
   }
   catch {}
@@ -302,103 +326,110 @@ async function openMemberDetail(memberId: number): Promise<void> {
   catch {}
 }
 
+function applyBoardPayload(slug: string, board: { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }): void {
+  if (board.name) boardTitle.set(board.name)
+  const list = board.tiles ?? []
+  customTiles.set(list.map((t, idx) => ({
+    id: Number(t.id ?? idx + 1),
+    title: String(t.title ?? t.type),
+    type: t.type,
+    position: String(t.position ?? 'a1'),
+    summary: summarizeTileData(t),
+  })))
+  for (const tile of list) {
+    if (tile.type === 'time-weather') {
+      const tc = Number(tile.data.tempC ?? 23)
+      tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
+      conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
+    }
+    else if (tile.type === 'team-work' && tile.tileKey === 'chris-work') {
+      chrisStatus.set(`● ${tile.data.status ?? 'Active'} · ${tile.data.commitsToday ?? 0} commits`)
+      const items = Array.isArray(tile.data.items) ? tile.data.items : []
+      if (items[0]) chrisItem1.set(`${items[0].repo}: ${items[0].title}`)
+      if (items[1]) chrisItem2.set(`${items[1].repo}: ${items[1].title}`)
+    }
+    else if (tile.type === 'team-work' && tile.tileKey === 'glenn-work') {
+      glennHeadline.set(`${tile.data.commitsToday ?? 0} commits · ${tile.data.openPrs ?? 0} PRs`)
+      const items = Array.isArray(tile.data.items) ? tile.data.items : []
+      if (items[0]) glennItem1.set(`${items[0].repo}: ${items[0].title}`)
+    }
+    else if (tile.type === 'ai-token-usage') {
+      applyAiLeaderboard(tile.data)
+    }
+    else if (tile.type === 'analytics-hq') {
+      analyticsText.set(String(tile.data.views24h ?? '248.6k'))
+      analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
+      if (Array.isArray(tile.data.referrers) && tile.data.referrers.length > 0) {
+        analyticsReferrers.set(tile.data.referrers.slice(0, 3).map((r: any) => `${r.name} ${r.visitors}`).join(' · '))
+      }
+    }
+    else if (tile.type === 'log-hq') {
+      logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
+      logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
+      if (Array.isArray(tile.data.entries) && tile.data.entries[0]) {
+        const e = tile.data.entries[0]
+        logLatestLine.set(`${e.level ?? 'INFO'} ${e.service ?? 'app'} ${e.message ?? ''}`.trim())
+      }
+    }
+    else if (tile.type === 'issues-tickets') {
+      ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
+      if (Array.isArray(tile.data.recent) && tile.data.recent.length > 0) {
+        ticketsRecentLine.set(tile.data.recent.slice(0, 2).map((r: any) => `${r.id} ${r.title}`).join(' · '))
+      }
+    }
+    else if (tile.type === 'ecosystem-downloads') {
+      downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
+      downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
+      if (Array.isArray(tile.data.packages) && tile.data.packages.length > 0) {
+        downloadsTopLine.set(tile.data.packages.slice(0, 3).map((p: any) => `${String(p.name ?? '').replace(/^@stacksjs\//, '')} ${p.downloads}`).join(' · '))
+      }
+    }
+    else if (tile.type === 'uptime-status') {
+      uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
+      uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
+      if (Array.isArray(tile.data.monitors) && tile.data.monitors.length > 0) {
+        uptimeMonitors.set(tile.data.monitors.slice(0, 4).map((m: any) => `● ${m.name} · ${m.latencyMs}ms`))
+      }
+    }
+    else if (tile.type === 'now-playing') {
+      nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
+      nowSource.set(String(tile.data.source ?? 'Apple Music'))
+      nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.elapsed ?? '2:35'} / ${tile.data.duration ?? '4:03'}`)
+    }
+    else if (tile.type === 'world-clocks' && Array.isArray(tile.data.zones)) {
+      opsClocksLine.set(tile.data.zones.map((z: any) => z.city).join(' · '))
+    }
+    else if (tile.type === 'deploy-feed' && Array.isArray(tile.data.deploys)) {
+      opsDeploys.set(tile.data.deploys.slice(0, 3).map((d: any) => `${d.app} (${d.env}) · ${d.sha ?? ''} · ${d.ago}`))
+    }
+    else if (tile.type === 'tasks-markdown') {
+      opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
+      if (Array.isArray(tile.data.items)) {
+        opsTasks.set(tile.data.items.slice(0, 5).map((i: any) => `${i.done ? '✓' : '○'} ${i.text}`))
+      }
+    }
+    else if (tile.type === 'metrics-sparkline') {
+      opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
+      opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
+    }
+    else if (tile.type === 'system-telemetry') {
+      opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
+      opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
+    }
+  }
+  setPreloadedBoard(slug, board)
+  statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+}
+
 async function loadBoard(slug: string): Promise<void> {
   activeBoard.set(slug)
+  const cached = getPreloadedDashboardData().boardBySlug[slug]
+  if (cached) applyBoardPayload(slug, cached as any)
   try {
     const res = await nativeApiFetch(`/api/boards/${slug}`)
     if (!res.ok) return
     const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
-    if (board.name) boardTitle.set(board.name)
-    const list = board.tiles ?? []
-    customTiles.set(list.map((t, idx) => ({
-      id: Number(t.id ?? idx + 1),
-      title: String(t.title ?? t.type),
-      type: t.type,
-      position: String(t.position ?? 'a1'),
-      summary: summarizeTileData(t),
-    })))
-    for (const tile of list) {
-      if (tile.type === 'time-weather') {
-        const tc = Number(tile.data.tempC ?? 23)
-        tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
-        conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
-      }
-      else if (tile.type === 'team-work' && tile.tileKey === 'chris-work') {
-        chrisStatus.set(`● ${tile.data.status ?? 'Active'} · ${tile.data.commitsToday ?? 0} commits`)
-        const items = Array.isArray(tile.data.items) ? tile.data.items : []
-        if (items[0]) chrisItem1.set(`${items[0].repo}: ${items[0].title}`)
-        if (items[1]) chrisItem2.set(`${items[1].repo}: ${items[1].title}`)
-      }
-      else if (tile.type === 'team-work' && tile.tileKey === 'glenn-work') {
-        glennHeadline.set(`${tile.data.commitsToday ?? 0} commits · ${tile.data.openPrs ?? 0} PRs`)
-        const items = Array.isArray(tile.data.items) ? tile.data.items : []
-        if (items[0]) glennItem1.set(`${items[0].repo}: ${items[0].title}`)
-      }
-      else if (tile.type === 'ai-token-usage') {
-        applyAiLeaderboard(tile.data)
-      }
-      else if (tile.type === 'analytics-hq') {
-        analyticsText.set(String(tile.data.views24h ?? '248.6k'))
-        analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
-        if (Array.isArray(tile.data.referrers) && tile.data.referrers.length > 0) {
-          analyticsReferrers.set(tile.data.referrers.slice(0, 3).map((r: any) => `${r.name} ${r.visitors}`).join(' · '))
-        }
-      }
-      else if (tile.type === 'log-hq') {
-        logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
-        logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
-        if (Array.isArray(tile.data.entries) && tile.data.entries[0]) {
-          const e = tile.data.entries[0]
-          logLatestLine.set(`${e.level ?? 'INFO'} ${e.service ?? 'app'} ${e.message ?? ''}`.trim())
-        }
-      }
-      else if (tile.type === 'issues-tickets') {
-        ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
-        if (Array.isArray(tile.data.recent) && tile.data.recent.length > 0) {
-          ticketsRecentLine.set(tile.data.recent.slice(0, 2).map((r: any) => `${r.id} ${r.title}`).join(' · '))
-        }
-      }
-      else if (tile.type === 'ecosystem-downloads') {
-        downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
-        downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
-        if (Array.isArray(tile.data.packages) && tile.data.packages.length > 0) {
-          downloadsTopLine.set(tile.data.packages.slice(0, 3).map((p: any) => `${String(p.name ?? '').replace(/^@stacksjs\//, '')} ${p.downloads}`).join(' · '))
-        }
-      }
-      else if (tile.type === 'uptime-status') {
-        uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
-        uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
-        if (Array.isArray(tile.data.monitors) && tile.data.monitors.length > 0) {
-          uptimeMonitors.set(tile.data.monitors.slice(0, 4).map((m: any) => `● ${m.name} · ${m.latencyMs}ms`))
-        }
-      }
-      else if (tile.type === 'now-playing') {
-        nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
-        nowSource.set(String(tile.data.source ?? 'Apple Music'))
-        nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.elapsed ?? '2:35'} / ${tile.data.duration ?? '4:03'}`)
-      }
-      else if (tile.type === 'world-clocks' && Array.isArray(tile.data.zones)) {
-        opsClocksLine.set(tile.data.zones.map((z: any) => z.city).join(' · '))
-      }
-      else if (tile.type === 'deploy-feed' && Array.isArray(tile.data.deploys)) {
-        opsDeploys.set(tile.data.deploys.slice(0, 3).map((d: any) => `${d.app} (${d.env}) · ${d.sha ?? ''} · ${d.ago}`))
-      }
-      else if (tile.type === 'tasks-markdown') {
-        opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
-        if (Array.isArray(tile.data.items)) {
-          opsTasks.set(tile.data.items.slice(0, 5).map((i: any) => `${i.done ? '✓' : '○'} ${i.text}`))
-        }
-      }
-      else if (tile.type === 'metrics-sparkline') {
-        opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
-        opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
-      }
-      else if (tile.type === 'system-telemetry') {
-        opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
-        opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
-      }
-    }
-    statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+    applyBoardPayload(slug, board)
   }
   catch {
     statusText.set('Offline · Cached View')
@@ -450,13 +481,32 @@ onMount(() => {
     }
   }
 
-  void hydrateNativeConnection().then(() => {
+  const preloadPromise = Promise.all([
+    hydrateDashboardAppearance(appearance),
+    preloadDashboardData('studio'),
+  ]).then(([look, snap]) => {
     if (cancelled) return
+    const scheme = resolveDashboardScheme(look.mode, 'dark')
+    rexScheme.set(scheme)
+    rexPalette.set(scheme === 'light' ? look.lightTheme : look.darkTheme)
     statusText.set(`Live · ${getNativeServerLabel()}`)
-    void loadBoards()
-    void loadBoard('studio')
-    void loadLeaderboard('24h')
+    if (snap.boards.length > 0) {
+      boards.set(snap.boards.map(b => ({ slug: b.slug, name: b.name })))
+    }
+    const studioBoard = snap.boardBySlug.studio
+    if (studioBoard) applyBoardPayload('studio', studioBoard as any)
+    else void loadBoard('studio')
+    if (snap.leaderboard24h) applyAiLeaderboard(snap.leaderboard24h)
+    else void loadLeaderboard('24h')
     connectStream()
+  })
+
+  const stopSplash = launch.play({
+    ready: preloadPromise,
+    holdFullMs: 220,
+    collapseMs: 260,
+    minDurationMs: 560,
+    maxDurationMs: 1400,
   })
 
   const syncIv = setInterval(() => {
@@ -468,6 +518,7 @@ onMount(() => {
   void c?.desktop?.setKeepAwake?.(true, 'Stacks Dashboard Wallboard')
   return () => {
     cancelled = true
+    stopSplash()
     clearInterval(iv)
     clearInterval(syncIv)
     es?.close?.()
@@ -475,7 +526,19 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex-col gap-4 p-5 bg-[#0B0D14]" testID="macos-dashboard">
+<View class="flex-1 flex-col gap-4 p-5 bg-[#0B0D14]" :style="rexTheme().canvas" testID="macos-dashboard">
+  <View
+    :if="splash().visible"
+    class="absolute inset-0 items-center justify-center bg-[#002460]"
+    :style="splash().overlayStyle"
+    testID="desktop-launch-splash"
+  >
+    <View class="flex-col gap-3 items-center">
+      <Image source="bundle://AppIcon" class="h-[72px] w-[72px] rounded-[16px]" />
+      <Text class="font-bold text-[22px] text-white">Stacks Dashboard</Text>
+      <Text class="font-mono text-[12px] text-white/70">Preloading boards &amp; team AI leaderboard...</Text>
+    </View>
+  </View>
   <View class="flex-row items-center justify-between px-4 py-2.5 bg-white/10 border border-white/20 rounded-full" material="hud">
     <View class="flex-row gap-3 items-center">
       <View class="h-2.5 w-2.5 bg-[#30D158] rounded-full" />

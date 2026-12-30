@@ -1,10 +1,18 @@
 {{-- Settings.stx: Native iOS Settings, Team Members, AI Account Connections & Apple TV Pairing. --}}
 <script client>
 import {
+  clearPreloadedDashboardData,
+  getPreloadedDashboardData,
   hydrateNativeConnection,
   nativeApiFetch,
   saveNativeConnection,
 } from '../../functions/native-client'
+import {
+  APPEARANCE_MODE_OPTIONS,
+  createDashboardAppearance,
+  type DesktopAppearanceMode,
+  hydrateDashboardAppearance,
+} from '../../functions/native-theme'
 
 interface MobileAiAccount {
   id: number
@@ -59,6 +67,26 @@ interface MobileBoardSummary {
   columns: number
   rows: number
   isDefault: boolean
+}
+
+const appearance = createDashboardAppearance()
+const appearanceMode = state<DesktopAppearanceMode>(appearance.selectedAppearanceMode())
+const activePane = state<'ai' | 'integrations' | 'boards' | 'server'>('ai')
+const visitedPanes = state<Record<string, boolean>>({ ai: true })
+
+function selectPane(pane: 'ai' | 'integrations' | 'boards' | 'server'): void {
+  const c = (globalThis as any).craft
+  c?.haptics?.selection?.()
+  activePane.set(pane)
+  if (!visitedPanes()[pane]) {
+    visitedPanes.set({ ...visitedPanes(), [pane]: true })
+  }
+}
+
+function selectAppearanceMode(mode: DesktopAppearanceMode): void {
+  appearance.selectAppearanceMode(mode)
+  appearanceMode.set(mode)
+  showNotice(`App appearance set to ${mode}.`)
 }
 
 const serverUrl = state('')
@@ -160,6 +188,7 @@ async function saveServerConnection(): Promise<void> {
     serverUrl.set(saved.serverUrl)
     hasStoredToken.set(saved.hasToken)
     apiTokenInput.set('')
+    clearPreloadedDashboardData()
     const healthRes = await nativeApiFetch('/api/health')
     if (!healthRes.ok) {
       showNotice(`Saved server, but /api/health returned HTTP ${healthRes.status}.`, true)
@@ -495,9 +524,26 @@ async function confirmTv(): Promise<void> {
 }
 
 onMount(() => {
-  void hydrateNativeConnection().then((conn) => {
+  const snap = getPreloadedDashboardData()
+  if (snap.boards.length > 0) {
+    boards.set(snap.boards.map(b => ({
+      slug: b.slug,
+      name: b.name,
+      columns: Number(b.columns ?? 5),
+      rows: Number(b.rows ?? 4),
+      isDefault: Boolean(b.isDefault),
+    })))
+  }
+  if (snap.teamMembers.length > 0) members.set(snap.teamMembers as MobileTeamMember[])
+  if (snap.aiAccounts.length > 0) accounts.set(snap.aiAccounts as MobileAiAccount[])
+  if (snap.integrations.length > 0) integrations.set(snap.integrations as MobileIntegration[])
+  void Promise.all([
+    hydrateNativeConnection(),
+    hydrateDashboardAppearance(appearance),
+  ]).then(([conn, look]) => {
     serverUrl.set(conn.serverUrl)
     hasStoredToken.set(conn.hasToken)
+    appearanceMode.set(look.mode)
     void loadData()
   })
 })
@@ -518,6 +564,24 @@ onMount(() => {
 
       <Text :if="notice()" :class="noticeIsError() ? 'px-3.5 py-2.5 rounded-xl bg-[#FF453A]/15 text-[#FF453A] text-[13px]' : 'px-3.5 py-2.5 rounded-xl bg-[#30D158]/15 text-[#30D158] text-[13px]'" :text="notice()" />
 
+      {{-- Fast Lazy Settings Pane Switcher (non-active panes mount only on first tap) --}}
+      <View class="flex-row gap-1.5 p-1 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <Pressable :class="activePane() === 'ai' ? 'flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[40px] items-center justify-center rounded-xl'" @click="selectPane('ai')" testID="mobile-settings-tab-ai">
+          <Text :class="activePane() === 'ai' ? 'text-[12px] font-semibold text-white' : 'text-[12px] font-medium text-slate-700 dark:text-white/75'">AI Accounts</Text>
+        </Pressable>
+        <Pressable :class="activePane() === 'integrations' ? 'flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[40px] items-center justify-center rounded-xl'" @click="selectPane('integrations')" testID="mobile-settings-tab-integrations">
+          <Text :class="activePane() === 'integrations' ? 'text-[12px] font-semibold text-white' : 'text-[12px] font-medium text-slate-700 dark:text-white/75'">Integrations</Text>
+        </Pressable>
+        <Pressable :class="activePane() === 'boards' ? 'flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[40px] items-center justify-center rounded-xl'" @click="selectPane('boards')" testID="mobile-settings-tab-boards">
+          <Text :class="activePane() === 'boards' ? 'text-[12px] font-semibold text-white' : 'text-[12px] font-medium text-slate-700 dark:text-white/75'">Boards</Text>
+        </Pressable>
+        <Pressable :class="activePane() === 'server' ? 'flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[40px] items-center justify-center rounded-xl'" @click="selectPane('server')" testID="mobile-settings-tab-server">
+          <Text :class="activePane() === 'server' ? 'text-[12px] font-semibold text-white' : 'text-[12px] font-medium text-slate-700 dark:text-white/75'">Server &amp; TV</Text>
+        </Pressable>
+      </View>
+
+      {{-- Pane 1: Team Members & AI Accounts (Active by default) --}}
+      <View :if="activePane() === 'ai'" class="flex-col gap-4" testID="mobile-pane-ai">
       {{-- Team Members --}}
       <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <View class="flex-row items-center justify-between">
@@ -630,7 +694,10 @@ onMount(() => {
           </View>
         </View>
       </View>
+      </View>
 
+      {{-- Pane 2: Lazy Budget & Encrypted Integrations --}}
+      <View :if="visitedPanes().integrations && activePane() === 'integrations'" class="flex-col gap-4" testID="mobile-pane-integrations">
       {{-- Monthly Team AI Spend Budget (30d) --}}
       <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Monthly Team AI Spend Budget (30d)</Text>
@@ -690,7 +757,10 @@ onMount(() => {
           </View>
         </View>
       </View>
+      </View>
 
+      {{-- Pane 3: Lazy Wallboards & Appearance --}}
+      <View :if="visitedPanes().boards && activePane() === 'boards'" class="flex-col gap-4" testID="mobile-pane-boards">
       {{-- Manage Wallboards --}}
       <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass" testID="mobile-boards-card">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Manage Wallboards</Text>
@@ -720,8 +790,22 @@ onMount(() => {
             <Text :class="boardTheme() === 'light' ? 'text-[13px] font-semibold text-white' : 'text-[13px] text-slate-800 dark:text-white/80'">Light</Text>
           </Pressable>
         </View>
+        <Text class="pt-1 font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">App Appearance (Rex Parity)</Text>
+        <View class="flex-row gap-2">
+          <Pressable
+            :for="opt in APPEARANCE_MODE_OPTIONS"
+            :key="opt.value"
+            :class="appearanceMode() === opt.value ? 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-[#0A84FF]' : 'flex-1 min-h-[44px] items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'"
+            @click="selectAppearanceMode(opt.value)"
+          >
+            <Text :class="appearanceMode() === opt.value ? 'text-[13px] font-semibold text-white' : 'text-[13px] text-slate-800 dark:text-white/80'" :text="opt.label" />
+          </Pressable>
+        </View>
+      </View>
       </View>
 
+      {{-- Pane 4: Lazy Team Server, Keychain Token & Apple TV Pairing --}}
+      <View :if="visitedPanes().server && activePane() === 'server'" class="flex-col gap-4" testID="mobile-pane-server">
       {{-- Team Server Connection & Admin Token (Keychain) --}}
       <View class="flex-col gap-3 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass" testID="mobile-server-card">
         <View class="flex-row items-center justify-between">
@@ -749,6 +833,7 @@ onMount(() => {
         <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#30D158] rounded-xl" @click="confirmTv()">
           <Text class="font-semibold text-[15px] text-black">Confirm Apple TV Pairing</Text>
         </Pressable>
+      </View>
       </View>
     </View>
   </ScrollView>

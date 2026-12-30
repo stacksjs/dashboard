@@ -4,8 +4,10 @@ import {
   hydrateNativeConnection,
   nativeApiFetch,
   nativeEventSourceUrl,
+  preloadDashboardData,
   saveNativeConnection,
   savePairedTvBoardSlug,
+  setPreloadedLeaderboard,
 } from '../../functions/native-client'
 
 interface TvLeaderboardMember {
@@ -243,6 +245,7 @@ async function fetchLeaderboard(win: '24h' | '7d' | '30d' = aiWindow()): Promise
     const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
     const data = await res.json() as Record<string, any>
+    if (win === '24h') setPreloadedLeaderboard(data)
     applyAiLeaderboard(data)
   }
   catch {}
@@ -471,12 +474,17 @@ onMount(() => {
   let es: any = null
   let cancelled = false
 
-  void hydrateNativeConnection().then((conn) => {
+  void hydrateNativeConnection().then(async (conn) => {
     if (cancelled) return
     const initialSlug = conn.tvBoardSlug || 'studio'
-    void fetchBoards()
+    const snap = await preloadDashboardData(initialSlug)
+    if (cancelled) return
+    if (snap.boards.length > 0) {
+      boards.set(snap.boards.map(b => ({ slug: b.slug, name: b.name })))
+    }
+    if (snap.leaderboard24h) applyAiLeaderboard(snap.leaderboard24h)
     void fetchBoard(initialSlug)
-    void fetchLeaderboard('24h')
+    if (!snap.leaderboard24h) void fetchLeaderboard('24h')
 
     if (typeof EventSource === 'function') {
       try {

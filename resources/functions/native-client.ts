@@ -178,3 +178,96 @@ export async function nativeApiFetch(path: string, init: RequestInit = {}): Prom
     headers,
   })
 }
+
+export interface NativePreloadSnapshot {
+  boards: Array<{ slug: string; name: string; columns?: number; rows?: number; isDefault?: boolean }>
+  boardBySlug: Record<string, Record<string, any>>
+  leaderboard24h: Record<string, any> | null
+  teamMembers: Array<Record<string, any>>
+  aiAccounts: Array<Record<string, any>>
+  integrations: Array<Record<string, any>>
+  preloadedAt: number
+}
+
+const preloaded: NativePreloadSnapshot = {
+  boards: [],
+  boardBySlug: {},
+  leaderboard24h: null,
+  teamMembers: [],
+  aiAccounts: [],
+  integrations: [],
+  preloadedAt: 0,
+}
+
+let inFlightPreload: Promise<NativePreloadSnapshot> | null = null
+
+export function getPreloadedDashboardData(): NativePreloadSnapshot {
+  return preloaded
+}
+
+export function setPreloadedBoard(slug: string, board: Record<string, any>): void {
+  preloaded.boardBySlug[slug] = board
+  preloaded.preloadedAt = Date.now()
+}
+
+export function setPreloadedLeaderboard(data: Record<string, any>): void {
+  preloaded.leaderboard24h = data
+  preloaded.preloadedAt = Date.now()
+}
+
+export function clearPreloadedDashboardData(): void {
+  preloaded.boards = []
+  preloaded.boardBySlug = {}
+  preloaded.leaderboard24h = null
+  preloaded.teamMembers = []
+  preloaded.aiAccounts = []
+  preloaded.integrations = []
+  preloaded.preloadedAt = 0
+}
+
+/**
+ * Preloads core wallboard, leaderboard, and Settings metadata in parallel during
+ * the native launch splash window so subsequent navigation across Main, Leaderboard,
+ * and Settings renders instantly with zero loading delay.
+ */
+export async function preloadDashboardData(initialSlug = 'studio'): Promise<NativePreloadSnapshot> {
+  if (inFlightPreload) return inFlightPreload
+
+  inFlightPreload = (async () => {
+    await hydrateNativeConnection()
+    const slug = (initialSlug || cachedTvBoardSlug || 'studio').trim() || 'studio'
+
+    const fetchJson = async (path: string): Promise<any | null> => {
+      try {
+        const res = await nativeApiFetch(path)
+        if (!res.ok) return null
+        return await res.json()
+      }
+      catch {
+        return null
+      }
+    }
+
+    const [boardsData, boardData, lbData, membersData, accountsData, integrationsData] = await Promise.all([
+      fetchJson('/api/boards'),
+      fetchJson(`/api/boards/${encodeURIComponent(slug)}`),
+      fetchJson('/api/ai-leaderboard?window=24h'),
+      fetchJson('/api/team-members'),
+      fetchJson('/api/ai-accounts'),
+      fetchJson('/api/integrations'),
+    ])
+
+    if (Array.isArray(boardsData?.boards)) preloaded.boards = boardsData.boards
+    if (boardData && typeof boardData === 'object') preloaded.boardBySlug[slug] = boardData
+    if (lbData && typeof lbData === 'object') preloaded.leaderboard24h = lbData
+    if (Array.isArray(membersData?.members)) preloaded.teamMembers = membersData.members
+    if (Array.isArray(accountsData?.accounts)) preloaded.aiAccounts = accountsData.accounts
+    if (Array.isArray(integrationsData?.integrations)) preloaded.integrations = integrationsData.integrations
+    preloaded.preloadedAt = Date.now()
+    return preloaded
+  })().finally(() => {
+    inFlightPreload = null
+  })
+
+  return inFlightPreload
+}

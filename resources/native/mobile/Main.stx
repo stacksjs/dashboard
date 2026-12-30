@@ -1,11 +1,16 @@
 {{-- Main.stx: Native iOS mobile Stacks Dashboard wallboard with single-column bento stack and adaptive Liquid Glass. --}}
 <script client>
+import { useLaunchSplash } from '@stacksjs/stx/native'
 import {
   getNativeServerLabel,
-  hydrateNativeConnection,
+  getPreloadedDashboardData,
   nativeApiFetch,
   nativeEventSourceUrl,
+  preloadDashboardData,
+  setPreloadedBoard,
+  setPreloadedLeaderboard,
 } from '../../functions/native-client'
+import { DASHBOARD_LAUNCH_GLYPHS } from '../../functions/native-theme'
 
 interface MobileLeaderboardMember {
   rank: number
@@ -43,6 +48,14 @@ const boards = state<MobileBoardSummary[]>([
   { slug: 'studio', name: 'Stacks HQ · LA' },
   { slug: 'ops', name: 'Engineering Ops' },
 ])
+const launch = useLaunchSplash(() => ({
+  scheme: 'dark',
+  backgroundHex: '#07090F',
+  darkStartRgb: [0, 38, 100],
+  lightStartRgb: [0, 45, 114],
+  glyphs: DASHBOARD_LAUNCH_GLYPHS,
+}))
+const splash = derived(() => launch.visuals())
 const activeBoard = state<string>('studio')
 const boardTitle = state('Stacks HQ · LA')
 const statusText = state('Live')
@@ -152,80 +165,87 @@ async function loadBoards(): Promise<void> {
   catch {}
 }
 
+function applyBoardPayload(slug: string, board: { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }): void {
+  if (board.name) boardTitle.set(board.name)
+  const list = board.tiles ?? []
+  customTiles.set(list.map((t, idx) => ({
+    id: Number(t.id ?? idx + 1),
+    title: String(t.title ?? t.type),
+    type: t.type,
+    position: String(t.position ?? 'a1'),
+    summary: summarizeTileData(t),
+  })))
+  for (const tile of list) {
+    if (tile.type === 'time-weather') {
+      const tc = Number(tile.data.tempC ?? 23)
+      tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
+      conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
+    }
+    else if (tile.type === 'team-work' && tile.tileKey === 'chris-work') {
+      chrisStatus.set(`${tile.data.status ?? 'Active'} · ${tile.data.commitsToday ?? 0} commits`)
+      const items = Array.isArray(tile.data.items) ? tile.data.items : []
+      if (items[0]) chrisHeadline.set(`${items[0].repo}: ${items[0].title}`)
+    }
+    else if (tile.type === 'team-work' && tile.tileKey === 'glenn-work') {
+      const items = Array.isArray(tile.data.items) ? tile.data.items : []
+      const topItem = items[0] ? `${items[0].repo}: ${items[0].title}` : 'ORM & Cloud'
+      glennHeadline.set(`${tile.data.commitsToday ?? 0} commits · ${tile.data.openPrs ?? 0} PRs · ${topItem}`)
+    }
+    else if (tile.type === 'ai-token-usage') {
+      applyAiLeaderboard(tile.data)
+    }
+    else if (tile.type === 'uptime-status') {
+      uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
+      uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
+    }
+    else if (tile.type === 'analytics-hq') {
+      analyticsText.set(String(tile.data.views24h ?? '248.6k'))
+      analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
+    }
+    else if (tile.type === 'issues-tickets') {
+      ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
+    }
+    else if (tile.type === 'log-hq') {
+      logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
+      logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
+    }
+    else if (tile.type === 'ecosystem-downloads') {
+      downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
+      downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
+    }
+    else if (tile.type === 'now-playing') {
+      nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
+      nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.source ?? 'Apple Music'}`)
+    }
+    else if (tile.type === 'deploy-feed') {
+      const deploys = Array.isArray(tile.data.deploys) ? tile.data.deploys : []
+      if (deploys[0]) opsDeployHeadline.set(`${deploys[0].app} · ${deploys[0].env} · ${deploys[0].ago}`)
+    }
+    else if (tile.type === 'tasks-markdown') {
+      opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
+    }
+    else if (tile.type === 'metrics-sparkline') {
+      opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
+      opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
+    }
+    else if (tile.type === 'system-telemetry') {
+      opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
+      opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
+    }
+  }
+  setPreloadedBoard(slug, board)
+  statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+}
+
 async function loadBoard(slug: string = activeBoard()): Promise<void> {
   activeBoard.set(slug)
+  const cached = getPreloadedDashboardData().boardBySlug[slug]
+  if (cached) applyBoardPayload(slug, cached as any)
   try {
     const res = await nativeApiFetch(`/api/boards/${slug}`)
     if (!res.ok) return
     const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
-    if (board.name) boardTitle.set(board.name)
-    const list = board.tiles ?? []
-    customTiles.set(list.map((t, idx) => ({
-      id: Number(t.id ?? idx + 1),
-      title: String(t.title ?? t.type),
-      type: t.type,
-      position: String(t.position ?? 'a1'),
-      summary: summarizeTileData(t),
-    })))
-    for (const tile of list) {
-      if (tile.type === 'time-weather') {
-        const tc = Number(tile.data.tempC ?? 23)
-        tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
-        conditionText.set(`${tile.data.city ?? 'Los Angeles'} · ${tc}°C · ${tile.data.humidity ?? 44}%`)
-      }
-      else if (tile.type === 'team-work' && tile.tileKey === 'chris-work') {
-        chrisStatus.set(`${tile.data.status ?? 'Active'} · ${tile.data.commitsToday ?? 0} commits`)
-        const items = Array.isArray(tile.data.items) ? tile.data.items : []
-        if (items[0]) chrisHeadline.set(`${items[0].repo}: ${items[0].title}`)
-      }
-      else if (tile.type === 'team-work' && tile.tileKey === 'glenn-work') {
-        const items = Array.isArray(tile.data.items) ? tile.data.items : []
-        const topItem = items[0] ? `${items[0].repo}: ${items[0].title}` : 'ORM & Cloud'
-        glennHeadline.set(`${tile.data.commitsToday ?? 0} commits · ${tile.data.openPrs ?? 0} PRs · ${topItem}`)
-      }
-      else if (tile.type === 'ai-token-usage') {
-        applyAiLeaderboard(tile.data)
-      }
-      else if (tile.type === 'uptime-status') {
-        uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
-        uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
-      }
-      else if (tile.type === 'analytics-hq') {
-        analyticsText.set(String(tile.data.views24h ?? '248.6k'))
-        analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
-      }
-      else if (tile.type === 'issues-tickets') {
-        ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
-      }
-      else if (tile.type === 'log-hq') {
-        logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
-        logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
-      }
-      else if (tile.type === 'ecosystem-downloads') {
-        downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
-        downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
-      }
-      else if (tile.type === 'now-playing') {
-        nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
-        nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.source ?? 'Apple Music'}`)
-      }
-      else if (tile.type === 'deploy-feed') {
-        const deploys = Array.isArray(tile.data.deploys) ? tile.data.deploys : []
-        if (deploys[0]) opsDeployHeadline.set(`${deploys[0].app} · ${deploys[0].env} · ${deploys[0].ago}`)
-      }
-      else if (tile.type === 'tasks-markdown') {
-        opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
-      }
-      else if (tile.type === 'metrics-sparkline') {
-        opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
-        opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
-      }
-      else if (tile.type === 'system-telemetry') {
-        opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
-        opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
-      }
-    }
-    statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+    applyBoardPayload(slug, board)
   }
   catch {
     statusText.set('Offline · Cached')
@@ -235,11 +255,22 @@ async function loadBoard(slug: string = activeBoard()): Promise<void> {
 async function refreshAll(): Promise<void> {
   refreshing.set(true)
   try {
-    await hydrateNativeConnection()
-    await loadBoards()
-    await loadBoard(activeBoard())
-    const lbRes = await nativeApiFetch('/api/ai-leaderboard?window=24h')
-    if (lbRes.ok) applyAiLeaderboard(await lbRes.json() as Record<string, any>)
+    const snap = await preloadDashboardData(activeBoard())
+    if (snap.boards.length > 0) {
+      boards.set(snap.boards.map(b => ({ slug: b.slug, name: b.name })))
+    }
+    const current = snap.boardBySlug[activeBoard()]
+    if (current) applyBoardPayload(activeBoard(), current as any)
+    else await loadBoard(activeBoard())
+    if (snap.leaderboard24h) applyAiLeaderboard(snap.leaderboard24h)
+    else {
+      const lbRes = await nativeApiFetch('/api/ai-leaderboard?window=24h')
+      if (lbRes.ok) {
+        const lbData = await lbRes.json() as Record<string, any>
+        setPreloadedLeaderboard(lbData)
+        applyAiLeaderboard(lbData)
+      }
+    }
   }
   catch {}
   finally {
@@ -254,9 +285,8 @@ onMount(() => {
   let es: any = null
   let cancelled = false
 
-  void hydrateNativeConnection().then(() => {
+  const readyPromise = refreshAll().then(() => {
     if (cancelled) return
-    void refreshAll()
     if (typeof EventSource === 'function') {
       try {
         es = new EventSource(nativeEventSourceUrl('/api/boards/studio/stream'))
@@ -276,8 +306,17 @@ onMount(() => {
     }
   })
 
+  const stopSplash = launch.play({
+    ready: readyPromise,
+    holdFullMs: 200,
+    collapseMs: 240,
+    minDurationMs: 520,
+    maxDurationMs: 1300,
+  })
+
   return () => {
     cancelled = true
+    stopSplash()
     clearInterval(clockIv)
     clearInterval(syncIv)
     es?.close?.()
@@ -286,6 +325,18 @@ onMount(() => {
 </script>
 
 <SafeAreaView class="flex-1 bg-[#F3F5F8] dark:bg-[#07090F]" testID="mobile-dashboard">
+  <View
+    :if="splash().visible"
+    class="absolute inset-0 items-center justify-center bg-[#002460]"
+    :style="splash().overlayStyle"
+    testID="mobile-launch-splash"
+  >
+    <View class="flex-col gap-3 items-center">
+      <Image source="bundle://AppIcon" class="h-[68px] w-[68px] rounded-[16px]" />
+      <Text class="font-bold text-[20px] text-white">Stacks Dashboard</Text>
+      <Text class="font-mono text-[11px] text-white/75">Preloading team wallboard...</Text>
+    </View>
+  </View>
   <ScrollView class="flex-1" @refresh="refreshAll()" :refreshing="refreshing">
     <View class="flex-col gap-3.5 p-4 pb-8">
       {{-- Header Status Pill --}}

@@ -1,9 +1,11 @@
 {{-- Leaderboard.stx: Native iOS Team AI Leaderboard with 24h/7d/30d switcher, provider mix & live updates. --}}
 <script client>
 import {
+  getPreloadedDashboardData,
   hydrateNativeConnection,
   nativeApiFetch,
   nativeEventSourceUrl,
+  setPreloadedLeaderboard,
 } from '../../functions/native-client'
 
 interface MobileRankMember {
@@ -147,7 +149,9 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Prom
   try {
     const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
-    applyPayload(await res.json() as Record<string, any>)
+    const data = await res.json() as Record<string, any>
+    if (win === '24h') setPreloadedLeaderboard(data)
+    applyPayload(data)
   }
   catch {
     notice.set('Could not load leaderboard.')
@@ -226,6 +230,8 @@ function closeMemberDetail(): void {
 }
 
 onMount(() => {
+  const preloaded = getPreloadedDashboardData().leaderboard24h
+  if (preloaded) applyPayload(preloaded)
   const iv = setInterval(() => { void loadLeaderboard(activeWindow()) }, 30_000)
   let es: any = null
   let cancelled = false

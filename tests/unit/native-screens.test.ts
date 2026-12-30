@@ -167,10 +167,19 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         api: createMockApi(db),
       })
       await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Chris · Claude Max')), 'mobile settings loads connected AI account')
-      await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Growth HQ')), 'mobile settings loads dynamic boards for management')
-      expect(settingsScreen.byTestID('mobile-integrations-card')).toBeDefined()
-      expect(settingsScreen.byTestID('mobile-boards-card')).toBeDefined()
-      expect(settingsScreen.byTestID('mobile-server-card')).toBeDefined()
+      // Non-active panes remain unmounted on initial open for instant Settings launch
+      expect(settingsScreen.byTestID('mobile-pane-ai')).toBeDefined()
+      expect(settingsScreen.byTestID('mobile-integrations-card')).toBeUndefined()
+      expect(settingsScreen.byTestID('mobile-boards-card')).toBeUndefined()
+      expect(settingsScreen.byTestID('mobile-server-card')).toBeUndefined()
+
+      // Lazily mount Integrations, Boards, and Server & TV panes on demand
+      settingsScreen.press(settingsScreen.byTestID('mobile-settings-tab-integrations')!)
+      await settingsScreen.waitFor(() => Boolean(settingsScreen.byTestID('mobile-integrations-card')), 'mobile settings lazily mounts integrations pane')
+      settingsScreen.press(settingsScreen.byTestID('mobile-settings-tab-boards')!)
+      await settingsScreen.waitFor(() => Boolean(settingsScreen.byTestID('mobile-boards-card')) && settingsScreen.texts().some(t => t.includes('Growth HQ')), 'mobile settings lazily mounts boards pane with Growth HQ')
+      settingsScreen.press(settingsScreen.byTestID('mobile-settings-tab-server')!)
+      await settingsScreen.waitFor(() => Boolean(settingsScreen.byTestID('mobile-server-card')), 'mobile settings lazily mounts server & TV pane')
       expect(settingsScreen.mutationErrors).toEqual([])
     }
     finally {
@@ -230,11 +239,23 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         secureStorage: { 'dashboard.apiToken': 'studio-token-77' },
         api: createMockApi(db, { adminToken: 'studio-token-77', collectorOptions: { homeDir: '/nonexistent-test-home' } }),
       })
-      await desktopSettings.waitFor(() => desktopSettings.texts().some(t => t.includes('Stacks HQ')), 'desktop settings loads boards with Keychain token')
-      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-local-doctor')), 'desktop settings displays local-doctor summary')
-      expect(desktopSettings.byTestID('desktop-integrations-card')).toBeDefined()
-      expect(desktopSettings.byTestID('desktop-boards-card')).toBeDefined()
-      expect(desktopSettings.byTestID('desktop-server-card')).toBeDefined()
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-local-doctor')), 'desktop settings mounts active AI pane with local-doctor summary')
+      // Non-active <SettingsWindow> panes stay unmounted on initial open for zero launch lag
+      expect(desktopSettings.byTestID('desktop-pane-ai-accounts')).toBeDefined()
+      expect(desktopSettings.byTestID('desktop-pane-appearance')).toBeUndefined()
+      expect(desktopSettings.byTestID('desktop-integrations-card')).toBeUndefined()
+      expect(desktopSettings.byTestID('desktop-boards-card')).toBeUndefined()
+      expect(desktopSettings.byTestID('desktop-server-card')).toBeUndefined()
+
+      // Switch sidebar panes lazily and verify Rex Appearance, Integrations, Boards, and Keychain Server panes mount cleanly
+      desktopSettings.press(desktopSettings.byTestID('settings-item-appearance')!)
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-pane-appearance')), 'desktop settings lazily mounts Rex Appearance pane')
+      desktopSettings.press(desktopSettings.byTestID('settings-item-integrations')!)
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-integrations-card')), 'desktop settings lazily mounts Integrations pane')
+      desktopSettings.press(desktopSettings.byTestID('settings-item-boards')!)
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-boards-card')) && desktopSettings.texts().some(t => t.includes('Stacks HQ')), 'desktop settings lazily mounts Boards pane with Stacks HQ')
+      desktopSettings.press(desktopSettings.byTestID('settings-item-connection')!)
+      await desktopSettings.waitFor(() => Boolean(desktopSettings.byTestID('desktop-server-card')), 'desktop settings lazily mounts Server & TV pane')
       expect(desktopSettings.texts().some(t => t.includes('Token Stored in Keychain'))).toBe(true)
       expect(desktopSettings.mutationErrors).toEqual([])
 
@@ -289,10 +310,10 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     expect(cfg.tvos?.nativeScreensDir).toBe('resources/native/tv')
     expect(cfg.tvos?.nativeScreens).toEqual({ TV: 'TV', TVPairing: 'TVPairing' })
 
-    // Verify Craft 0.0.616+ is installed for iOS Find My-style Liquid Glass tab bar drag-to-switch
+    // Verify Craft 0.0.618+ is installed for iOS Find My-style Liquid Glass tab bar drag-to-switch & Rex desktop parity
     const craftPkg = JSON.parse(readFileSync(resolve(ROOT, 'node_modules/craft-native/package.json'), 'utf8')) as { version: string }
     const [major = 0, minor = 0, patch = 0] = craftPkg.version.split('.').map(n => Number.parseInt(n, 10))
-    expect(major > 0 || minor > 0 || patch >= 616).toBe(true)
+    expect(major > 0 || minor > 0 || patch >= 618).toBe(true)
 
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
     expect(pkg.scripts['dev:mobile']).toBeDefined()
