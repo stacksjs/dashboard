@@ -62,6 +62,18 @@ interface BoardSummaryItem {
   isDefault: boolean
 }
 
+interface LocalDoctorItem {
+  provider: 'claude' | 'codex' | 'gemini' | 'cursor'
+  name: string
+  detected: boolean
+  hasRecentUsage: boolean
+  recentFileCount: number
+  tokens24h: string
+  tokens7d: string
+  estimatedCost7d: string
+  modelsDetected: string[]
+}
+
 const authRequired = state(false)
 const authenticated = state(true)
 const adminTokenInput = state('')
@@ -98,6 +110,8 @@ const aiSecret = state('')
 const aiLocalCollect = state(false)
 const generatedSyncCmd = state('')
 const busyAccountId = state<number | null>(null)
+const localDoctor = state<LocalDoctorItem[]>([])
+const scanningLocal = state(false)
 
 // Add Team Member form
 const showAddMember = state(false)
@@ -143,6 +157,42 @@ const secretPlaceholder = derived(() => {
   return 'sk-ant-admin01-... (Anthropic Admin Key)'
 })
 
+function localDoctorBadge(providerId: string): string {
+  const item = localDoctor().find(d => d.provider === providerId)
+  if (!item) return ''
+  if (item.hasRecentUsage) return `Local: ${item.tokens24h} (24h) · ${item.tokens7d} (7d)`
+  if (item.detected) return 'Local folder found (0 recent)'
+  return ''
+}
+
+const selectedLocalDoctorText = derived(() => {
+  const item = localDoctor().find(d => d.provider === aiProvider())
+  if (!item || !item.hasRecentUsage) return ''
+  const models = item.modelsDetected.length > 0 ? ` · ${item.modelsDetected.slice(0, 2).join(', ')}` : ''
+  return `Detected on this machine: ${item.tokens24h} (24h) · ${item.tokens7d} / ${item.estimatedCost7d} (7d)${models}`
+})
+
+async function loadLocalDoctor(announce = false): Promise<void> {
+  scanningLocal.set(true)
+  try {
+    const res = await dashboardApiFetch('/api/ai-accounts/local-doctor')
+    if (!res.ok) return
+    const data = await res.json() as { providers?: LocalDoctorItem[] }
+    const list = data.providers ?? []
+    localDoctor.set(list)
+    if (announce) {
+      const active = list.filter(d => d.hasRecentUsage).length
+      setStatus(`Local AI scan complete: ${active} provider(s) with recent usage detected.`)
+    }
+  }
+  catch {
+    if (announce) setStatus('Could not scan local AI tools.', true)
+  }
+  finally {
+    scanningLocal.set(false)
+  }
+}
+
 function setStatus(msg: string, isErr = false): void {
   notice.set(msg)
   noticeError.set(isErr)
@@ -180,6 +230,7 @@ async function unlockAdminSession(): Promise<void> {
   adminTokenInput.set('')
   authenticated.set(true)
   await loadTeamAndAccounts()
+  void loadLocalDoctor(false)
   setStatus('Studio admin session unlocked (HttpOnly cookie).')
 }
 
@@ -638,7 +689,10 @@ async function confirmTv(): Promise<void> {
 }
 
 onMount(() => {
-  void checkSession().then(() => loadTeamAndAccounts())
+  void checkSession().then(async () => {
+    await loadTeamAndAccounts()
+    if (authenticated()) void loadLocalDoctor(false)
+  })
 })
 </script>
 
@@ -766,6 +820,7 @@ onMount(() => {
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#0A84FF] rounded-full"></span>
             </div>
             <span class="text-[11px] text-white/65">Admin Usage API (<code class="font-mono text-white/90">sk-ant-admin...</code>) or Claude Code / Claude Max local push.</span>
+            <span :if="localDoctorBadge('claude')" class="font-mono text-[#30D158] text-[10px]" :text="localDoctorBadge('claude')"></span>
           </button>
 
           <button
@@ -778,6 +833,7 @@ onMount(() => {
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#FF9F0A] rounded-full"></span>
             </div>
             <span class="text-[11px] text-white/65">OpenAI Organization Usage API (<code class="font-mono text-white/90">ADMIN_API_KEY</code>) or Codex CLI local push.</span>
+            <span :if="localDoctorBadge('codex')" class="font-mono text-[#64D2FF] text-[10px]" :text="localDoctorBadge('codex')"></span>
           </button>
 
           <button
@@ -790,6 +846,7 @@ onMount(() => {
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#30D158] rounded-full"></span>
             </div>
             <span class="text-[11px] text-white/65">Gemini API or local Antigravity session usage push (<code class="font-mono text-white/90">transcript.jsonl</code>).</span>
+            <span :if="localDoctorBadge('gemini')" class="font-mono text-[#30D158] text-[10px]" :text="localDoctorBadge('gemini')"></span>
           </button>
 
           <button
@@ -814,17 +871,28 @@ onMount(() => {
               <span class="inline-block shrink-0 h-2.5 w-2.5 bg-[#64D2FF] rounded-full"></span>
             </div>
             <span class="text-[11px] text-white/65">Local Cursor usage sync (aggregate counts only) or optional Team Admin endpoint.</span>
+            <span :if="localDoctorBadge('cursor')" class="font-mono text-[#64D2FF] text-[10px]" :text="localDoctorBadge('cursor')"></span>
           </button>
         </div>
 
         {{-- Connection Form --}}
         <div class="flex flex-col gap-4 p-4 rounded-2xl dash-well">
           <div class="flex flex-wrap gap-3 items-center justify-between">
-            <span class="font-semibold text-sm text-white">Connect <span :text="providerHeadline()"></span></span>
+            <div class="flex flex-wrap gap-2 items-center">
+              <span class="font-semibold text-sm text-white">Connect <span :text="providerHeadline()"></span></span>
+              <button type="button" @click="loadLocalDoctor(true)" :disabled="scanningLocal()" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[11px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full transition">
+                <span :text="scanningLocal() ? 'Scanning...' : 'Scan Local CLI'"></span>
+              </button>
+            </div>
             <div class="flex gap-1.5 p-1 bg-black/40 border border-white/15 rounded-full">
               <button type="button" @click="aiMode.set('cloud_api')" :class="aiMode() === 'cloud_api' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Cloud Admin API</button>
               <button type="button" @click="aiMode.set('local_cli')" :class="aiMode() === 'local_cli' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Local CLI / Subscription</button>
             </div>
+          </div>
+
+          <div :if="selectedLocalDoctorText()" class="flex flex-wrap gap-2 items-center justify-between px-3 py-2 bg-[#30D158]/10 border border-[#30D158]/30 rounded-xl">
+            <span class="font-mono text-[#30D158] text-[11px]" :text="selectedLocalDoctorText()"></span>
+            <button :if="aiMode() !== 'local_cli'" type="button" @click="aiMode.set('local_cli'); aiLocalCollect.set(true)" class="px-2.5 py-0.5 font-semibold text-[11px] text-black bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Use Local Sync</button>
           </div>
 
           <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
