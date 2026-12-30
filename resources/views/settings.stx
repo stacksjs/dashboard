@@ -702,7 +702,7 @@ onMount(() => {
 
         {{-- Team Member Picker --}}
         <div class="flex flex-wrap gap-2 items-center">
-          <template :for="m in teamMembers()">
+          <template :for="m in teamMembers()" :key="m.id">
             <button
               type="button"
               @click="selectMember(m)"
@@ -876,7 +876,7 @@ onMount(() => {
             No AI accounts connected for this team member yet. Choose a provider above to link one.
           </div>
 
-          <template :for="acct in selectedMemberAccounts()">
+          <template :for="acct in selectedMemberAccounts()" :key="acct.id">
             <div class="flex flex-wrap gap-3 items-center justify-between p-3.5 rounded-2xl dash-well">
               <div class="flex flex-col gap-0.5 min-w-0">
                 <div class="flex flex-wrap gap-2 items-center">
@@ -931,7 +931,7 @@ onMount(() => {
           <label class="flex flex-col gap-1.5 text-slate-400 text-xs">
             <span>Active Board</span>
             <select x-model="selectedBoard" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl">
-              <template :for="b in boardList()">
+              <template :for="b in boardList()" :key="b.slug">
                 <option :value="b.slug" :text="`${b.name} (${b.columns}×${b.rows})`"></option>
               </template>
             </select>
@@ -969,7 +969,7 @@ onMount(() => {
               <input x-model.number="newBoardRows" type="number" min="1" max="12" aria-label="Rows" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
               <button type="button" @click="createNewBoard()" class="px-3 py-1.5 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl">Create</button>
             </div>
-            <template :for="b in boardList()">
+            <template :for="b in boardList()" :key="b.slug">
               <div class="flex gap-2 items-center justify-between px-3 py-1.5 rounded-xl dash-well">
                 <a :href="`/?board=${b.slug}`" class="font-medium text-white text-xs hover:text-[#64D2FF] transition" :text="`${b.name} (${b.columns}×${b.rows})`"></a>
                 <div class="flex gap-1.5 items-center">
@@ -1019,7 +1019,7 @@ onMount(() => {
 
           <div :if="savedIntegrations().length > 0" class="flex flex-col gap-2 pt-2 border-t border-white/10">
             <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Saved Integrations</span>
-            <template :for="item in savedIntegrations()">
+            <template :for="item in savedIntegrations()" :key="item.id">
               <div class="flex flex-wrap gap-2 items-center justify-between px-3 py-2 rounded-xl dash-well">
                 <div class="flex flex-col gap-0.5 min-w-0">
                   <div class="flex gap-2 items-center">

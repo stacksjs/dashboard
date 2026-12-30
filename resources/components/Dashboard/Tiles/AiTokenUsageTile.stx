@@ -64,6 +64,8 @@ const visibleModels = derived(() => {
   return models().filter(m => core.has(m.provider) || Number(m.tokensRaw ?? 0) > 0 || Number(m.connectedCount ?? 0) > 0)
 })
 
+const sharedModels = derived(() => models().filter(m => m.share > 0))
+
 function applyLeaderboardPayload(payload: Record<string, any>): void {
   if (!payload || typeof payload !== 'object') return
   hasConnectedAccounts.set(Boolean(payload.hasConnectedAccounts))
@@ -117,11 +119,11 @@ onMount(() => {
 
   <View class="flex flex-col gap-1">
     <View class="flex overflow-hidden flex-row gap-0.5 h-1.5 bg-white/10 rounded-full">
-      <View :for="mod in models()" :if="mod.share > 0" :style="`width: ${mod.share}%; background-color: ${mod.color};`" class="h-full rounded-full" />
+      <View :for="mod in sharedModels()" :key="mod.provider || mod.name" :style="`width: ${mod.share}%; background-color: ${mod.color};`" class="h-full rounded-full" />
       <View :if="!hasAnyShare()" class="flex-1 h-full bg-white/15 rounded-full" />
     </View>
     <View class="flex flex-row flex-wrap gap-x-2.5 gap-y-1 items-center justify-between">
-      <View :for="mod in visibleModels()" class="flex flex-row gap-1 items-center min-w-0">
+      <View :for="mod in visibleModels()" :key="mod.provider || mod.name" class="flex flex-row gap-1 items-center min-w-0">
         <View :style="`width: 6px; height: 6px; border-radius: 9999px; background-color: ${mod.color};`" />
         <Text class="text-[10px] text-white/65 truncate tvos:text-xs" :text="mod.name" />
         <Text class="font-mono tabular-nums text-[10px] text-white tvos:text-xs" :text="mod.tokens" />
@@ -130,7 +132,7 @@ onMount(() => {
   </View>
 
   <View :if="hasConnectedAccounts() && members().length > 0" class="grid gap-1.5 grid-cols-3">
-    <View :for="m in members()" class="flex flex-col gap-1 px-2 py-1.5 min-w-0 rounded-2xl dash-well">
+    <View :for="m in members()" :key="m.id || m.name" class="flex flex-col gap-1 px-2 py-1.5 min-w-0 rounded-2xl dash-well">
       <View class="flex flex-row gap-1 items-center justify-between min-w-0">
         <View class="flex flex-row gap-1.5 items-center min-w-0">
           <Text class="shrink-0 font-mono font-semibold text-[9px] text-white/60" :text="`#${m.rank}`" />
@@ -144,7 +146,7 @@ onMount(() => {
         <Text class="font-mono tabular-nums text-[9px] text-white/60 tvos:text-xs" :text="m.cost24h || m.cost" />
       </View>
       <View class="flex overflow-hidden flex-row gap-0.5 h-1 bg-white/10 rounded-full">
-        <View :for="seg in (m.providerMix || [])" :if="seg.pct > 0" :style="`width: ${seg.pct}%; background-color: ${seg.color};`" class="h-full rounded-full" />
+        <View :for="seg in (m.providerMix || []).filter(s => s.pct > 0)" :key="seg.provider || seg.name" :style="`width: ${seg.pct}%; background-color: ${seg.color};`" class="h-full rounded-full" />
       </View>
     </View>
   </View>

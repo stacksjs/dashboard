@@ -314,7 +314,7 @@ onMount(() => {
       {{-- Provider Breakdown --}}
       <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Provider Breakdown</Text>
-        <View :for="prov in providers()" class="flex-row items-center justify-between px-3.5 py-2.5 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <View :for="prov in providers()" :key="prov.provider" class="flex-row items-center justify-between px-3.5 py-2.5 bg-black/5 dark:bg-white/10 rounded-2xl">
           <View class="flex-col">
             <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="prov.name" />
             <Text class="text-[11px] text-slate-500 dark:text-white/60" :text="`${prov.connectedCount} account(s) · ${prov.share}%`" />
@@ -329,7 +329,7 @@ onMount(() => {
       {{-- Top Models Breakdown --}}
       <View :if="modelBreakdown().length > 0" class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Top Models</Text>
-        <View :for="item in modelBreakdown()" class="flex-row items-center justify-between px-3.5 py-2 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <View :for="item in modelBreakdown()" :key="item.model" class="flex-row items-center justify-between px-3.5 py-2 bg-black/5 dark:bg-white/10 rounded-2xl">
           <View class="flex-col">
             <Text class="font-mono font-semibold text-[13px] text-slate-900 dark:text-white" :text="item.model" />
             <Text class="text-[11px] text-slate-500 dark:text-white/60" :text="`${item.providerName} · ${item.share}%`" />
@@ -345,7 +345,7 @@ onMount(() => {
       <View :if="dailyTrend().length > 0" class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Daily Activity</Text>
         <View class="flex-row gap-1.5 items-end justify-between">
-          <View :for="day in dailyTrend()" class="flex-1 flex-col gap-1 items-center">
+          <View :for="day in dailyTrend()" :key="day.date" class="flex-1 flex-col gap-1 items-center">
             <Text class="font-mono text-[10px] text-slate-600 dark:text-white/65" :text="day.tokens" />
             <Text class="font-mono text-[10px] text-slate-500 dark:text-white/50" :text="day.label" />
           </View>
@@ -372,20 +372,20 @@ onMount(() => {
         <Text class="font-mono text-[12px] text-slate-600 dark:text-white/75" :text="detailTotals()" />
         <View :if="detailModels().length > 0" class="flex-col gap-1.5">
           <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Top Models</Text>
-          <View :for="tm in detailModels()" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
+          <View :for="tm in detailModels()" :key="tm.model" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
             <Text class="font-mono text-[12px] text-slate-900 dark:text-white" :text="tm.model" />
             <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`${tm.tokens} (${tm.share}%)`" />
           </View>
         </View>
         <View :if="detailTrend().length > 0" class="flex-row gap-1.5 items-end justify-between pt-1">
-          <View :for="day in detailTrend()" class="flex-1 flex-col gap-0.5 items-center">
+          <View :for="day in detailTrend()" :key="day.date" class="flex-1 flex-col gap-0.5 items-center">
             <Text class="font-mono text-[10px] text-slate-700 dark:text-white/80" :text="day.tokens" />
             <Text class="font-mono text-[10px] text-slate-500 dark:text-white/55" :text="day.label" />
           </View>
         </View>
         <View :if="detailAccounts().length > 0" class="flex-col gap-1">
           <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Connected Accounts</Text>
-          <View :for="acct in detailAccounts()" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
+          <View :for="acct in detailAccounts()" :key="acct.id" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
             <Text class="text-[12px] text-slate-900 dark:text-white" :text="acct.label" />
             <Text class="font-mono text-[#30D158] text-[11px]" :text="`${acct.provider.toUpperCase()} · ${acct.lastSyncStatus}`" />
           </View>
@@ -397,6 +397,7 @@ onMount(() => {
         <Text class="px-1 font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Standings (Tap to Inspect)</Text>
         <Pressable
           :for="m in members()"
+          :key="m.id"
           class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20"
           material="glass"
           testID="mobile-lb-member"
