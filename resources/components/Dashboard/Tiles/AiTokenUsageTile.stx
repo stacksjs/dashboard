@@ -113,8 +113,8 @@ onMount(() => {
       <Text class="font-medium tabular-nums text-white/65 text-xs tvos:text-base" :text="totalCost()" />
       <Text :if="hasConnectedAccounts()" class="hidden sm:inline font-mono tabular-nums text-[10px] text-white/45" :text="`7d ${tokens7d()} · 30d ${tokens30d()}`" />
     </View>
-    <a :if="hasConnectedAccounts()" href="/leaderboard" class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] whitespace-nowrap tvos:text-sm bg-[#30D158]/20 hover:bg-[#30D158]/30 border border-[#30D158]/30 rounded-full transition" :text="`${delta()} · Ranks →`"></a>
-    <a :if="!hasConnectedAccounts()" href="/settings" class="px-2 py-0.5 font-medium text-[#64D2FF] text-[10px] whitespace-nowrap tvos:text-sm bg-[#0A84FF]/20 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/35 rounded-full transition">Connect in Settings →</a>
+    <a :if="hasConnectedAccounts()" href="/leaderboard" class="px-2 py-0.5 font-medium tabular-nums text-[#30D158] text-[10px] whitespace-nowrap hover:text-white tvos:text-sm bg-[#30D158]/20 hover:bg-[#30D158]/35 border border-[#30D158]/35 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]" :text="`${delta()} · Ranks →`"></a>
+    <a :if="!hasConnectedAccounts()" href="/settings" class="px-2 py-0.5 font-medium text-[#64D2FF] text-[10px] whitespace-nowrap hover:text-white tvos:text-sm bg-[#0A84FF]/20 hover:bg-[#0A84FF]/35 border border-[#0A84FF]/35 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Connect in Settings →</a>
   </View>
 
   <View class="flex flex-col gap-1">
@@ -156,6 +156,6 @@ onMount(() => {
       <Text class="font-medium text-white text-xs truncate">Connect team AI accounts to start the leaderboard</Text>
       <Text class="text-[10px] text-white/55 truncate">Supports Claude, Codex, Antigravity, OpenRouter &amp; Cursor</Text>
     </View>
-    <a href="/settings" class="shrink-0 px-2.5 py-1 font-semibold text-[10px] text-black whitespace-nowrap bg-white hover:bg-white/90 rounded-full transition">Setup</a>
+    <a href="/settings" class="shrink-0 px-2.5 py-1 font-semibold text-[10px] text-black whitespace-nowrap bg-white hover:bg-white/90 rounded-full shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Setup</a>
   </View>
 </View>

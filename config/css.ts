@@ -1,7 +1,7 @@
 import type { CssOptions } from '@stacksjs/ts-css/engine'
 
 /**
- * ts-css (utility CSS) — content globs for STX views.
+ * ts-css (utility CSS) - content globs for STX views.
  *
  * `satisfies` rather than a bare object: this was the one config file checked
  * against nothing, so a misspelled key sat here doing nothing at all. `minify`

@@ -269,6 +269,10 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ pageTitle }}</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/assets/styles/dashboard.css" />
 </head>
 <body class="flex overflow-x-hidden relative flex-col min-h-[100dvh] text-white bg-[#0b0d14]">
@@ -286,10 +290,10 @@ useEventListener('keydown', (e: KeyboardEvent) => {
         <span class="font-semibold text-sm text-white tracking-tight">Stacks Dashboard</span>
         <div class="flex gap-1 items-center pl-1 border-l border-white/15">
           @foreach(boards as b)
-            <a href="/?board={{ b.slug }}" class="px-2.5 py-0.5 text-xs rounded-full transition {{ b.slug === activeSlug ? 'bg-white text-black font-semibold' : 'text-white/75 hover:text-white hover:bg-white/10 font-medium' }}">{{ b.name }}</a>
+            <a href="/?board={{ b.slug }}" class="px-2.5 py-0.5 text-xs rounded-full transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98] {{ b.slug === activeSlug ? 'bg-white text-black font-semibold shadow-sm' : 'text-white/75 hover:text-white hover:bg-white/15 font-medium' }}">{{ b.name }}</a>
           @endforeach
         </div>
-        <button :if="rotationSeconds() > 0 && allBoardSlugs().length > 1" type="button" @click="rotationPaused.set(!rotationPaused())" class="px-2 py-0.5 font-mono text-[10px] text-white/80 bg-white/10 hover:bg-white/20 rounded-full transition">
+        <button :if="rotationSeconds() > 0 && allBoardSlugs().length > 1" type="button" @click="rotationPaused.set(!rotationPaused())" class="px-2 py-0.5 font-mono text-[10px] text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
           <span :text="rotationPaused() ? 'Rotate Paused' : `Auto ${rotationSeconds()}s`"></span>
         </button>
       </div>
@@ -298,12 +302,12 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           <StatusDot status="operational" pulse="true" size="6" />
           <span class="font-medium text-[#30D158] text-[11px]" :text="lastUpdated()"></span>
         </div>
-        <button type="button" @click="cycleBackdrop()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Scene</button>
-        <button type="button" @click="refreshNow()" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Refresh</button>
-        <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Layout</button>
-        <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition active:scale-[0.98]">Pair Apple TV</button>
-        <a href="/leaderboard" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Leaderboard</a>
-        <a href="/settings" class="px-3 py-1 font-medium text-white/90 text-xs bg-white/10 hover:bg-white/20 rounded-full transition active:scale-[0.98]">Settings</a>
+        <button type="button" @click="cycleBackdrop()" class="px-3 py-1 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Scene</button>
+        <button type="button" @click="refreshNow()" class="px-3 py-1 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Refresh</button>
+        <button type="button" @click="editorOpen.set(!editorOpen())" class="px-3 py-1 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Layout</button>
+        <button type="button" @click="pairModalOpen.set(!pairModalOpen())" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full shadow-sm hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Pair Apple TV</button>
+        <a href="/leaderboard" class="px-3 py-1 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Leaderboard</a>
+        <a href="/settings" class="px-3 py-1 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Settings</a>
       </div>
     </header>
 
@@ -354,7 +358,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
     <div :if="editorOpen()" class="flex fixed inset-y-0 overflow-y-auto right-0 z-30 flex-col gap-4 p-6 w-96 bg-[#10141F]/95 border-l border-white/15 shadow-2xl backdrop-blur-xl">
       <div class="flex items-center justify-between">
         <h2 class="font-semibold text-sm text-white">Bento Grid Layout Editor</h2>
-        <button type="button" @click="editorOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
+        <button type="button" @click="editorOpen.set(false)" class="px-2.5 py-1 text-slate-300 text-xs hover:text-white bg-white/5 hover:bg-white/15 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Close</button>
       </div>
       <p class="text-slate-400 text-xs">Move, add, or remove tiles using Spatie grid coordinates (e.g. <code class="font-mono text-indigo-300">a1:b2</code>, <code class="font-mono text-indigo-300">c1:e2</code>). Collisions are checked live.</p>
 
@@ -375,8 +379,8 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           <textarea x-model="editTileSettingsJson" rows="4" class="px-3 py-2 font-mono text-[11px] text-white bg-black/40 border border-white/15 rounded-xl"></textarea>
         </label>
         <div class="flex gap-2">
-          <button type="button" @click="saveTileChanges()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl">Save Tile</button>
-          <button type="button" @click="removeSelectedTile()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Remove</button>
+          <button type="button" @click="saveTileChanges()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Save Tile</button>
+          <button type="button" @click="removeSelectedTile()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-xl duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Remove</button>
         </div>
       </div>
 
@@ -389,7 +393,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
         </select>
         <input x-model.trim="newTileTitle" placeholder="Tile title (e.g. Deploy Status)" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
         <input x-model.trim="newTilePos" placeholder="Coordinate (e.g. e4:e4)" class="px-3 py-2 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
-        <button type="button" @click="addTile()" class="px-4 py-2 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl">Add Tile</button>
+        <button type="button" @click="addTile()" class="px-4 py-2 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Add Tile</button>
       </div>
 
       <p :if="editorNotice()" :class="editorError() ? 'text-xs text-[#FF453A]' : 'text-xs text-[#30D158]'" :text="editorNotice()"></p>
@@ -399,12 +403,12 @@ useEventListener('keydown', (e: KeyboardEvent) => {
       <div class="flex flex-col gap-4 p-6 max-w-md w-full bg-[#10141F] border border-white/15 rounded-2xl">
         <div class="flex items-center justify-between">
           <h2 class="font-semibold text-base text-white">Pair Apple TV</h2>
-          <button type="button" @click="pairModalOpen.set(false)" class="text-slate-400 text-xs hover:text-white">Close</button>
+          <button type="button" @click="pairModalOpen.set(false)" class="px-2.5 py-1 text-slate-300 text-xs hover:text-white bg-white/5 hover:bg-white/15 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Close</button>
         </div>
         <p class="text-slate-400 text-xs">Enter the 6-character code displayed on your Apple TV to connect it to this board.</p>
         <input x-model.trim="pairCodeInput" placeholder="e.g. ABCD12" class="px-3 py-2 font-mono text-center text-lg text-white tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
         <p :if="pairNotice()" class="text-emerald-400 text-xs" :text="pairNotice()"></p>
-        <button type="button" @click="confirmPair()" class="px-4 py-2 font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl">Confirm Pairing</button>
+        <button type="button" @click="confirmPair()" class="px-4 py-2 font-semibold text-sm text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Confirm Pairing</button>
       </div>
     </div>
   </main>

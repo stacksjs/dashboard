@@ -284,6 +284,10 @@ onMount(() => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ pageTitle }}</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/assets/styles/dashboard.css" />
 </head>
 <body class="relative min-h-[100dvh] text-white bg-[#0b0d14]">
@@ -295,25 +299,25 @@ onMount(() => {
   <main class="relative z-10 pb-16">
     <header class="flex flex-wrap gap-3 items-center justify-between pb-2 pt-4 px-6">
       <div class="flex gap-3 items-center px-4 py-1.5 rounded-full apple-glass-pill">
-        <a href="/" class="font-medium text-white/75 text-xs hover:text-white transition">← Wallboard</a>
+        <a href="/" class="font-medium text-white/75 text-xs underline-offset-4 hover:text-white hover:underline duration-150 ease-in-out transition-colors motion-reduce:transition-none">← Wallboard</a>
         <span class="text-white/30">/</span>
         <h1 class="font-semibold text-sm text-white tracking-tight">Team AI Leaderboard</h1>
       </div>
 
       <div class="flex flex-wrap gap-2 items-center px-2.5 py-1.5 rounded-full apple-glass-pill">
         <span class="px-2.5 py-1 font-medium text-[#30D158] text-[11px] bg-[#30D158]/20 border border-[#30D158]/30 rounded-full" :text="streamState()"></span>
-        <button type="button" @click="loadLeaderboard('24h')" :class="activeWindow() === '24h' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">24h</button>
-        <button type="button" @click="loadLeaderboard('7d')" :class="activeWindow() === '7d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">7d</button>
-        <button type="button" @click="loadLeaderboard('30d')" :class="activeWindow() === '30d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">30d</button>
-        <button type="button" @click="syncAllNow()" :disabled="syncing()" class="px-3 py-1 font-medium text-white text-xs bg-[#0A84FF]/85 hover:bg-[#0A84FF] rounded-full transition">
+        <button type="button" @click="loadLeaderboard('24h')" :class="activeWindow() === '24h' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20 hover:text-white transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'">24h</button>
+        <button type="button" @click="loadLeaderboard('7d')" :class="activeWindow() === '7d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20 hover:text-white transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'">7d</button>
+        <button type="button" @click="loadLeaderboard('30d')" :class="activeWindow() === '30d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20 hover:text-white transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'">30d</button>
+        <button type="button" @click="syncAllNow()" :disabled="syncing()" class="px-3 py-1 font-medium text-white text-xs bg-[#0A84FF]/85 hover:bg-[#0A84FF] rounded-full shadow-sm disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
           <span :text="syncing() ? 'Syncing...' : 'Sync Now'"></span>
         </button>
-        <button type="button" @click="sendDigestNow()" :disabled="sendingDigest()" class="px-3 py-1 font-medium text-white/90 text-xs bg-[#BF5AF2]/75 hover:bg-[#BF5AF2] rounded-full transition">
+        <button type="button" @click="sendDigestNow()" :disabled="sendingDigest()" class="px-3 py-1 font-medium text-white/95 text-xs bg-[#BF5AF2]/80 hover:bg-[#BF5AF2] rounded-full shadow-sm disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
           <span :text="sendingDigest() ? 'Sending...' : 'Send Digest'"></span>
         </button>
-        <a :href="`/api/ai-leaderboard/export?format=csv&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">Export CSV</a>
-        <a :href="`/api/ai-leaderboard/export?format=json&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">JSON</a>
-        <a href="/settings" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">Connect Accounts</a>
+        <a :href="`/api/ai-leaderboard/export?format=csv&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Export CSV</a>
+        <a :href="`/api/ai-leaderboard/export?format=json&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">JSON</a>
+        <a href="/settings" class="px-3 py-1 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full shadow-sm hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Connect Accounts</a>
       </div>
     </header>
 
@@ -435,7 +439,7 @@ onMount(() => {
         <p class="max-w-lg text-sm text-white/65">
           Link Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, or Cursor IDE via Cloud Admin API keys or local CLI push sync. Only aggregate token and session counts are collected; prompts are never read.
         </p>
-        <a href="/settings" class="px-5 py-2.5 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-full transition">Open AI Account Settings →</a>
+        <a href="/settings" class="px-5 py-2.5 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-full shadow-sm hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Open AI Account Settings →</a>
       </section>
 
       <section class="flex flex-col gap-3">
@@ -497,7 +501,7 @@ onMount(() => {
                 </div>
                 <div class="flex gap-3 items-center">
                   <span class="font-mono text-white/45"><span :text="`${member.pct}%`"></span> of leader</span>
-                  <button type="button" @click="openMemberDetail(member.id)" class="px-2.5 py-1 font-medium text-[#64D2FF] text-[11px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full transition">Details →</button>
+                  <button type="button" @click="openMemberDetail(member.id)" class="px-2.5 py-1 font-medium text-[#64D2FF] text-[11px] hover:text-white bg-[#0A84FF]/15 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/25 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Details →</button>
                 </div>
               </div>
             </div>
@@ -521,7 +525,7 @@ onMount(() => {
               <span class="text-white/60 text-xs" :text="`${selectedDetail()?.member?.role || ''} · Window: ${selectedDetail()?.window || activeWindow()}`"></span>
             </div>
           </div>
-          <button type="button" @click="closeMemberDetail()" class="px-3 py-1 font-medium text-white/80 text-xs bg-white/10 hover:bg-white/20 rounded-full">Close</button>
+          <button type="button" @click="closeMemberDetail()" class="px-3 py-1 font-medium text-white/85 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Close</button>
         </div>
 
         <div class="grid gap-3 grid-cols-3">

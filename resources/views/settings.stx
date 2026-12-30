@@ -702,6 +702,10 @@ onMount(() => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ pageTitle }}</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/assets/styles/dashboard.css" />
 </head>
 <body class="relative min-h-[100dvh] text-white bg-[#0b0d14]">
@@ -713,14 +717,14 @@ onMount(() => {
   <main class="relative z-10 pb-16">
     <header class="flex flex-wrap gap-3 items-center justify-between pb-2 pt-4 px-6">
       <div class="flex gap-3 items-center px-4 py-1.5 rounded-full apple-glass-pill">
-        <a href="/" class="font-medium text-white/75 text-xs hover:text-white transition">← Wallboard</a>
+        <a href="/" class="font-medium text-white/75 text-xs underline-offset-4 hover:text-white hover:underline duration-150 ease-in-out transition-colors motion-reduce:transition-none">← Wallboard</a>
         <span class="text-white/30">/</span>
-        <a href="/leaderboard" class="font-medium text-white/75 text-xs hover:text-white transition">AI Leaderboard</a>
+        <a href="/leaderboard" class="font-medium text-white/75 text-xs underline-offset-4 hover:text-white hover:underline duration-150 ease-in-out transition-colors motion-reduce:transition-none">AI Leaderboard</a>
         <span class="text-white/30">/</span>
         <h1 class="font-semibold text-sm text-white tracking-tight">Settings &amp; AI Accounts</h1>
       </div>
       <div class="flex flex-wrap gap-2 items-center">
-        <button :if="authRequired() && authenticated()" type="button" @click="lockAdminSession()" class="px-3.5 py-1 font-medium text-white/80 text-xs hover:text-white rounded-full transition apple-glass-pill">Lock Session</button>
+        <button :if="authRequired() && authenticated()" type="button" @click="lockAdminSession()" class="px-3.5 py-1 font-medium text-white/85 text-xs hover:text-white hover:bg-white/15 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98] apple-glass-pill">Lock Session</button>
         <span :if="notice()" :class="noticeError() ? 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#FF453A]' : 'apple-glass-pill rounded-full px-3.5 py-1 text-xs font-medium text-[#30D158]'" :text="notice()"></span>
       </div>
     </header>
@@ -734,7 +738,7 @@ onMount(() => {
         </div>
         <div class="flex flex-wrap gap-2 items-center">
           <input x-model.trim="adminTokenInput" type="password" placeholder="DASHBOARD_API_TOKEN" class="px-3 py-2 text-sm text-white bg-black/50 border border-white/20 rounded-xl" />
-          <button type="button" @click="unlockAdminSession()" class="px-4 py-2 font-semibold text-black text-xs bg-[#FF9F0A] hover:bg-[#FF9F0A]/90 rounded-xl transition">Unlock Admin</button>
+          <button type="button" @click="unlockAdminSession()" class="px-4 py-2 font-semibold text-black text-xs bg-[#FF9F0A] hover:bg-[#FF9F0A]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Unlock Admin</button>
         </div>
       </section>
       {{-- Priority 1: Team Members & AI Account Connections --}}
@@ -745,10 +749,10 @@ onMount(() => {
             <p class="text-white/65 text-xs">Connect Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, and Cursor IDE per team member. Secrets are encrypted at rest with AES-256-GCM; local CLI collectors read aggregate token &amp; session counts only, never prompt contents.</p>
           </div>
           <div class="flex flex-wrap gap-2 items-center">
-            <button :if="selectedMember()" type="button" @click="openEditSelectedMember()" class="px-3.5 py-1.5 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">
+            <button :if="selectedMember()" type="button" @click="openEditSelectedMember()" class="px-3.5 py-1.5 font-medium text-white/90 text-xs hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-full hover:border-white/25 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
               <span :text="showEditMember() ? 'Close Edit' : 'Edit Member'"></span>
             </button>
-            <button type="button" @click="showEditMember.set(false); showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full transition">
+            <button type="button" @click="showEditMember.set(false); showAddMember.set(!showAddMember())" class="px-3.5 py-1.5 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-full shadow-sm hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
               <span :text="showAddMember() ? 'Cancel' : '+ Add Team Member'"></span>
             </button>
           </div>
@@ -760,7 +764,7 @@ onMount(() => {
             <button
               type="button"
               @click="selectMember(m)"
-              :class="selectedMemberId() === m.id ? 'flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-black font-semibold text-xs transition' : 'flex items-center gap-2 px-3.5 py-2 rounded-2xl dash-well text-white/85 hover:bg-white/15 font-medium text-xs transition'"
+              :class="selectedMemberId() === m.id ? 'flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white text-black font-semibold text-xs shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'flex items-center gap-2 px-3.5 py-2 rounded-2xl dash-well text-white/85 hover:text-white hover:bg-white/15 font-medium text-xs transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'"
             >
               <img :if="m.avatarUrl" :src="m.avatarUrl" :alt="m.name" class="object-cover h-5 w-5 border border-black/15 rounded-full" />
               <span :text="m.name"></span>
@@ -784,8 +788,8 @@ onMount(() => {
             <input x-model.trim="editMemberRole" placeholder="Core Engineer" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
           <div class="flex gap-2 items-end justify-end">
-            <button type="button" @click="saveEditedMember()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl transition">Update</button>
-            <button :if="teamMembers().length > 1" type="button" @click="deleteSelectedMember()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl transition">Remove</button>
+            <button type="button" @click="saveEditedMember()" class="flex-1 px-3 py-2 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Update</button>
+            <button :if="teamMembers().length > 1" type="button" @click="deleteSelectedMember()" class="px-3 py-2 font-semibold text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-xl duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Remove</button>
           </div>
         </div>
 
@@ -804,7 +808,7 @@ onMount(() => {
             <input x-model.trim="newMemberRole" placeholder="Core Engineer" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
           <div class="flex flex-col gap-1 justify-end">
-            <button type="button" @click="addTeamMember()" class="px-4 py-2 font-semibold text-black text-sm bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl transition">Save Member</button>
+            <button type="button" @click="addTeamMember()" class="px-4 py-2 font-semibold text-black text-sm bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Save Member</button>
           </div>
         </div>
 
@@ -813,7 +817,7 @@ onMount(() => {
           <button
             type="button"
             @click="aiProvider.set('claude')"
-            :class="aiProvider() === 'claude' ? 'text-left p-4 rounded-2xl bg-[#0A84FF]/20 border border-[#0A84FF]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+            :class="aiProvider() === 'claude' ? 'text-left p-4 rounded-2xl bg-[#0A84FF]/20 border border-[#0A84FF]/70 flex flex-col gap-1.5 shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 hover:border-white/25 flex flex-col gap-1.5 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]'"
           >
             <div class="flex items-center justify-between w-full">
               <span class="font-semibold text-sm text-white">Anthropic / Claude</span>
@@ -826,7 +830,7 @@ onMount(() => {
           <button
             type="button"
             @click="aiProvider.set('codex')"
-            :class="aiProvider() === 'codex' ? 'text-left p-4 rounded-2xl bg-[#FF9F0A]/20 border border-[#FF9F0A]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+            :class="aiProvider() === 'codex' ? 'text-left p-4 rounded-2xl bg-[#FF9F0A]/20 border border-[#FF9F0A]/70 flex flex-col gap-1.5 shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 hover:border-white/25 flex flex-col gap-1.5 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]'"
           >
             <div class="flex items-center justify-between w-full">
               <span class="font-semibold text-sm text-white">OpenAI / Codex</span>
@@ -839,7 +843,7 @@ onMount(() => {
           <button
             type="button"
             @click="aiProvider.set('gemini')"
-            :class="aiProvider() === 'gemini' ? 'text-left p-4 rounded-2xl bg-[#30D158]/20 border border-[#30D158]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+            :class="aiProvider() === 'gemini' ? 'text-left p-4 rounded-2xl bg-[#30D158]/20 border border-[#30D158]/70 flex flex-col gap-1.5 shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 hover:border-white/25 flex flex-col gap-1.5 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]'"
           >
             <div class="flex items-center justify-between w-full">
               <span class="font-semibold text-sm text-white">Antigravity / Gemini</span>
@@ -852,7 +856,7 @@ onMount(() => {
           <button
             type="button"
             @click="aiProvider.set('openrouter')"
-            :class="aiProvider() === 'openrouter' ? 'text-left p-4 rounded-2xl bg-[#BF5AF2]/20 border border-[#BF5AF2]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+            :class="aiProvider() === 'openrouter' ? 'text-left p-4 rounded-2xl bg-[#BF5AF2]/20 border border-[#BF5AF2]/70 flex flex-col gap-1.5 shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 hover:border-white/25 flex flex-col gap-1.5 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]'"
           >
             <div class="flex items-center justify-between w-full">
               <span class="font-semibold text-sm text-white">OpenRouter</span>
@@ -864,7 +868,7 @@ onMount(() => {
           <button
             type="button"
             @click="aiProvider.set('cursor')"
-            :class="aiProvider() === 'cursor' ? 'text-left p-4 rounded-2xl bg-[#64D2FF]/20 border border-[#64D2FF]/70 flex flex-col gap-1.5 transition' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 flex flex-col gap-1.5 transition'"
+            :class="aiProvider() === 'cursor' ? 'text-left p-4 rounded-2xl bg-[#64D2FF]/20 border border-[#64D2FF]/70 flex flex-col gap-1.5 shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]' : 'text-left p-4 rounded-2xl dash-well hover:bg-white/15 hover:border-white/25 flex flex-col gap-1.5 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.99]'"
           >
             <div class="flex items-center justify-between w-full">
               <span class="font-semibold text-sm text-white">Cursor IDE</span>
@@ -880,19 +884,19 @@ onMount(() => {
           <div class="flex flex-wrap gap-3 items-center justify-between">
             <div class="flex flex-wrap gap-2 items-center">
               <span class="font-semibold text-sm text-white">Connect <span :text="providerHeadline()"></span></span>
-              <button type="button" @click="loadLocalDoctor(true)" :disabled="scanningLocal()" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[11px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full transition">
+              <button type="button" @click="loadLocalDoctor(true)" :disabled="scanningLocal()" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[11px] hover:text-white bg-[#0A84FF]/15 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/25 rounded-full disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
                 <span :text="scanningLocal() ? 'Scanning...' : 'Scan Local CLI'"></span>
               </button>
             </div>
             <div class="flex gap-1.5 p-1 bg-black/40 border border-white/15 rounded-full">
-              <button type="button" @click="aiMode.set('cloud_api')" :class="aiMode() === 'cloud_api' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Cloud Admin API</button>
-              <button type="button" @click="aiMode.set('local_cli')" :class="aiMode() === 'local_cli' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs text-white/70 hover:text-white'">Local CLI / Subscription</button>
+              <button type="button" @click="aiMode.set('cloud_api')" :class="aiMode() === 'cloud_api' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'px-3 py-1 rounded-full text-xs text-white/75 hover:text-white hover:bg-white/10 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'">Cloud Admin API</button>
+              <button type="button" @click="aiMode.set('local_cli')" :class="aiMode() === 'local_cli' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black shadow-sm transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]' : 'px-3 py-1 rounded-full text-xs text-white/75 hover:text-white hover:bg-white/10 transition-all duration-150 ease-in-out motion-reduce:transition-none active:scale-[0.98]'">Local CLI / Subscription</button>
             </div>
           </div>
 
           <div :if="selectedLocalDoctorText()" class="flex flex-wrap gap-2 items-center justify-between px-3 py-2 bg-[#30D158]/10 border border-[#30D158]/30 rounded-xl">
             <span class="font-mono text-[#30D158] text-[11px]" :text="selectedLocalDoctorText()"></span>
-            <button :if="aiMode() !== 'local_cli'" type="button" @click="aiMode.set('local_cli'); aiLocalCollect.set(true)" class="px-2.5 py-0.5 font-semibold text-[11px] text-black bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Use Local Sync</button>
+            <button :if="aiMode() !== 'local_cli'" type="button" @click="aiMode.set('local_cli'); aiLocalCollect.set(true)" class="px-2.5 py-0.5 font-semibold text-[11px] text-black bg-[#30D158] hover:bg-[#30D158]/90 rounded-full shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Use Local Sync</button>
           </div>
 
           <div class="grid gap-3 grid-cols-1 md:grid-cols-3">
@@ -919,7 +923,7 @@ onMount(() => {
               <span :if="aiMode() === 'cloud_api'">Polled automatically by the refresh scheduler. Raw keys are never returned by the API.</span>
               <span :if="aiMode() === 'local_cli'">Generates a one-time authenticated bearer token and a one-line sync command for your workstation.</span>
             </span>
-            <button type="button" @click="connectAiAccount()" class="px-4 py-2 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-xl transition active:scale-[0.98]">Connect Account</button>
+            <button type="button" @click="connectAiAccount()" class="px-4 py-2 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-xl shadow-sm hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Connect Account</button>
           </div>
         </div>
 
@@ -927,7 +931,7 @@ onMount(() => {
         <div :if="generatedSyncCmd()" class="flex flex-col gap-2 p-4 bg-[#30D158]/10 border border-[#30D158]/35 rounded-2xl">
           <div class="flex gap-2 items-center justify-between">
             <span class="font-semibold text-[#30D158] text-xs">One-Line Local Agent Sync Command (token shown once)</span>
-            <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Copy Command</button>
+            <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Copy Command</button>
           </div>
           <pre class="overflow-x-auto p-3 break-all font-mono text-[11px] text-white whitespace-pre-wrap bg-black/55 border border-white/10 rounded-xl" :text="generatedSyncCmd()"></pre>
           <span class="text-[11px] text-white/65">Saves your token locally (<code class="font-mono text-white/90">0600</code>) and syncs aggregate counts only; prompt text is never read. Run <code class="font-mono text-white/90">bun run ai:sync:install</code> (macOS LaunchAgent) or <code class="font-mono text-white/90">bun run ai:sync:watch</code> to keep every provider updating automatically.</span>
@@ -961,10 +965,10 @@ onMount(() => {
               </div>
 
               <div class="flex flex-wrap gap-1.5 items-center">
-                <button type="button" @click="testAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">Test</button>
-                <button type="button" @click="syncAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-[#0A84FF]/70 hover:bg-[#0A84FF] rounded-xl">Sync</button>
-                <button type="button" @click="rotateAccountToken(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 rounded-xl">CLI Command</button>
-                <button type="button" @click="disconnectAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl">Disconnect</button>
+                <button type="button" @click="testAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl hover:border-white/25 disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Test</button>
+                <button type="button" @click="syncAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-[#0A84FF]/75 hover:bg-[#0A84FF] rounded-xl shadow-sm disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Sync</button>
+                <button type="button" @click="rotateAccountToken(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-white text-xs bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl hover:border-white/25 disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">CLI Command</button>
+                <button type="button" @click="disconnectAccount(acct.id)" :disabled="busyAccountId() === acct.id" class="px-3 py-1.5 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-xl disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Disconnect</button>
               </div>
             </div>
           </template>
@@ -985,8 +989,8 @@ onMount(() => {
               <span>Alert at (%)</span>
               <input x-model.number="budgetWarnPct" type="number" min="1" max="100" placeholder="80" class="px-3 py-1.5 w-20 font-mono text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
             </label>
-            <button type="button" @click="saveMonthlyBudget()" class="px-3.5 py-2 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-xl transition">Save Budget</button>
-            <button :if="budgetIntegrationId() !== null" type="button" @click="clearMonthlyBudget()" class="px-3 py-2 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-xl transition">Clear</button>
+            <button type="button" @click="saveMonthlyBudget()" class="px-3.5 py-2 font-semibold text-black text-xs bg-white hover:bg-white/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Save Budget</button>
+            <button :if="budgetIntegrationId() !== null" type="button" @click="clearMonthlyBudget()" class="px-3 py-2 font-medium text-[#FF453A] text-xs bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-xl duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Clear</button>
           </div>
         </div>
       </section>
@@ -1017,33 +1021,33 @@ onMount(() => {
             <span>Auto-Rotate Interval (seconds, 0 = off)</span>
             <input x-model.number="rotationSec" type="number" min="0" placeholder="0" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
-          <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Save board settings</button>
+          <button type="button" @click="saveBoardTheme()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Save board settings</button>
 
           <div class="flex flex-col gap-2 pt-3 border-t border-white/10">
             <div class="flex items-center justify-between">
               <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Manage Boards</span>
-              <button type="button" @click="showImportBoard.set(!showImportBoard())" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[10px] bg-[#0A84FF]/15 hover:bg-[#0A84FF]/25 rounded-full">
+              <button type="button" @click="showImportBoard.set(!showImportBoard())" class="px-2.5 py-0.5 font-medium text-[#64D2FF] text-[10px] hover:text-white bg-[#0A84FF]/15 hover:bg-[#0A84FF]/30 border border-[#0A84FF]/25 rounded-full duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">
                 <span :text="showImportBoard() ? 'Cancel Import' : 'Import JSON'"></span>
               </button>
             </div>
             <div :if="showImportBoard()" class="flex flex-col gap-2 p-3 rounded-xl dash-well">
               <textarea x-model="importBoardJson" rows="4" placeholder='Paste exported {"version":1,"board":{...},"tiles":[...]} JSON' class="px-3 py-2 font-mono text-[11px] text-white bg-black/50 border border-white/15 rounded-xl"></textarea>
-              <button type="button" @click="importBoardFromJson()" class="px-3 py-1.5 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl">Import Board Bundle</button>
+              <button type="button" @click="importBoardFromJson()" class="px-3 py-1.5 font-semibold text-white text-xs bg-[#0A84FF] hover:bg-[#0A84FF]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Import Board Bundle</button>
             </div>
             <div class="flex flex-wrap gap-2 items-center">
               <input x-model.trim="newBoardName" placeholder="New board name (e.g. Growth)" class="flex-1 px-3 py-1.5 min-w-[160px] text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
               <input x-model.number="newBoardCols" type="number" min="1" max="12" aria-label="Columns" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
               <span class="text-white/45 text-xs">×</span>
               <input x-model.number="newBoardRows" type="number" min="1" max="12" aria-label="Rows" class="px-2 py-1.5 w-14 font-mono text-center text-white text-xs bg-black/40 border border-white/15 rounded-xl" />
-              <button type="button" @click="createNewBoard()" class="px-3 py-1.5 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl">Create</button>
+              <button type="button" @click="createNewBoard()" class="px-3 py-1.5 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Create</button>
             </div>
             <template :for="b in boardList()" :key="b.slug">
               <div class="flex gap-2 items-center justify-between px-3 py-1.5 rounded-xl dash-well">
-                <a :href="`/?board=${b.slug}`" class="font-medium text-white text-xs hover:text-[#64D2FF] transition" :text="`${b.name} (${b.columns}×${b.rows})`"></a>
+                <a :href="`/?board=${b.slug}`" class="font-medium text-white text-xs underline-offset-4 hover:text-[#64D2FF] hover:underline duration-150 ease-in-out transition-colors motion-reduce:transition-none" :text="`${b.name} (${b.columns}×${b.rows})`"></a>
                 <div class="flex gap-1.5 items-center">
-                  <a :href="`/api/boards/${b.slug}/export`" download class="px-2 py-0.5 font-medium text-[10px] text-white/75 hover:text-white bg-white/10 hover:bg-white/20 rounded-lg">Export</a>
+                  <a :href="`/api/boards/${b.slug}/export`" download class="px-2 py-0.5 font-medium text-[10px] text-white/80 hover:text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Export</a>
                   <span :if="b.isDefault" class="px-2 py-0.5 text-[10px] text-white/60 bg-white/10 rounded-full">Default</span>
-                  <button :if="!b.isDefault" type="button" @click="removeBoard(b.slug)" class="px-2 py-0.5 font-medium text-[#FF453A] text-[10px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-lg">Delete</button>
+                  <button :if="!b.isDefault" type="button" @click="removeBoard(b.slug)" class="px-2 py-0.5 font-medium text-[#FF453A] text-[10px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-lg duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Delete</button>
                 </div>
               </div>
             </template>
@@ -1054,7 +1058,7 @@ onMount(() => {
           <h2 class="font-semibold text-base text-zinc-50 tracking-tight">Pair Apple TV (tvOS)</h2>
           <p class="text-xs text-zinc-400">Enter the 6-character code shown on your Apple TV to connect it without typing URLs on the Siri Remote.</p>
           <input x-model.trim="tvCode" placeholder="ABCD12" class="px-3 py-2.5 font-mono text-center text-white text-xl tracking-widest uppercase bg-black/40 border border-white/15 rounded-xl" />
-          <button type="button" @click="confirmTv()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-emerald-500 hover:bg-emerald-400 rounded-xl transition active:scale-[0.98]">Confirm pairing code</button>
+          <button type="button" @click="confirmTv()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-emerald-500 hover:bg-emerald-400 rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Confirm pairing code</button>
         </section>
 
         <section class="flex flex-col gap-3 p-5 rounded-2xl dash-tile">
@@ -1083,7 +1087,7 @@ onMount(() => {
             <span>Secret / Feed URL (AES-256-GCM at rest)</span>
             <input x-model.trim="providerSecret" type="password" placeholder="Secret, API Token, or ICS Feed URL" class="px-3 py-2 text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
           </label>
-          <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl transition active:scale-[0.98]">Encrypt &amp; save</button>
+          <button type="button" @click="saveIntegrationSecret()" class="px-4 py-2 font-semibold text-sm text-zinc-950 bg-zinc-100 hover:bg-white rounded-xl shadow-sm duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Encrypt &amp; save</button>
 
           <div :if="savedIntegrations().length > 0" class="flex flex-col gap-2 pt-2 border-t border-white/10">
             <span class="font-semibold text-[11px] text-white/55 tracking-wider uppercase">Saved Integrations</span>
@@ -1100,8 +1104,8 @@ onMount(() => {
                   </span>
                 </div>
                 <div class="flex gap-1.5 items-center">
-                  <button type="button" @click="testSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[11px] text-white bg-white/10 hover:bg-white/20 rounded-lg">Test</button>
-                  <button type="button" @click="deleteSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[#FF453A] text-[11px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 rounded-lg">Remove</button>
+                  <button type="button" @click="testSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[11px] text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-lg disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Test</button>
+                  <button type="button" @click="deleteSavedIntegration(item.id)" :disabled="busyIntegrationId() === item.id" class="px-2.5 py-1 font-medium text-[#FF453A] text-[11px] bg-[#FF453A]/15 hover:bg-[#FF453A]/25 border border-[#FF453A]/25 rounded-lg disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]">Remove</button>
                 </div>
               </div>
             </template>
