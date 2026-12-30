@@ -100,9 +100,12 @@ const eyebrow = useReactiveProp('eyebrow', ssrEyebrow)
 }
 [data-stx-auth-card] a:not([data-dashboard-button]) {
   color: var(--stx-auth-link);
+  transition: color 150ms ease-in-out, opacity 150ms ease-in-out;
 }
 [data-stx-auth-card] a:not([data-dashboard-button]):hover {
   color: var(--stx-auth-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 [data-stx-auth-card] input[type=checkbox] {
   accent-color: var(--stx-auth-accent);
@@ -113,16 +116,44 @@ const eyebrow = useReactiveProp('eyebrow', ssrEyebrow)
   border-color: var(--stx-auth-accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--stx-accent, #3b82f6) 30%, transparent);
 }
+[data-stx-auth-card] button {
+  transition: color 150ms ease-in-out, background-color 150ms ease-in-out, border-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
+}
+[data-stx-auth-card] button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--stx-accent, #3b82f6) 75%, transparent);
+  outline-offset: 2px;
+}
+[data-stx-auth-card] button:disabled {
+  pointer-events: none;
+  transform: none;
+}
 [data-stx-auth-card] [data-dashboard-button="primary"] {
   background-image: none;
   background-color: var(--stx-auth-accent);
   color: var(--stx-auth-accent-ink);
+  transition: background-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
 }
 [data-stx-auth-card] [data-dashboard-button="primary"]:hover:not(:disabled) {
   background-color: var(--stx-auth-accent-hover);
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--stx-accent, #3b82f6) 45%, transparent);
+}
+[data-stx-auth-card] [data-dashboard-button="primary"]:active:not(:disabled) {
+  transform: scale(0.985);
+}
+[data-stx-auth-card] [data-dashboard-button="primary"]:disabled {
+  pointer-events: none;
+  transform: none;
 }
 [data-stx-auth-card] [data-dashboard-button="primary"]:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--stx-accent, #3b82f6) 40%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-auth-card] a:not([data-dashboard-button]),
+  [data-stx-auth-card] button,
+  [data-stx-auth-card] [data-dashboard-button="primary"] {
+    transition: none;
+    transform: none;
+  }
 }
 [data-stx-auth-card] [role="alert"] {
   background-color: var(--stx-danger-soft, #fef2f2);

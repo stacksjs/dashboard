@@ -42,7 +42,7 @@ async function handleLogout(): Promise<void> {
   >
     <a
       href="/"
-      class="font-semibold text-neutral-900 tracking-tight dark:text-neutral-100"
+      class="font-semibold text-neutral-900 tracking-tight dark:text-neutral-100 rounded focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 hover:opacity-80 duration-150 ease-in-out transition-colors motion-reduce:transition-none"
     >{{ appName }}</a>
 
     <div
@@ -52,14 +52,14 @@ async function handleLogout(): Promise<void> {
     >
       <a
         href="/home"
-        class="text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white"
+        class="text-neutral-600 underline-offset-4 dark:text-neutral-300 hover:text-neutral-900 hover:underline dark:hover:text-white rounded focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 duration-150 ease-in-out transition-colors motion-reduce:transition-none"
       >Home</a>
       <span class="hidden sm:inline text-neutral-500 dark:text-neutral-400">{{ displayName() }}</span>
       <button
         type="button"
         :disabled="isSigningOut()"
         @click="handleLogout"
-        class="px-3 py-1.5 font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-300 rounded-md dark:border-neutral-700 disabled:opacity-50 transition-colors"
+        class="px-3 py-1.5 font-medium text-neutral-800 dark:text-neutral-100 bg-neutral-100/80 dark:bg-neutral-800/80 hover:bg-neutral-200/85 dark:hover:bg-neutral-700/90 border border-neutral-300/80 rounded-md dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 hover:border-neutral-400 dark:hover:border-neutral-500 disabled:opacity-50 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98] disabled:pointer-events-none"
       >
         {{ isSigningOut() ? 'Signing out...' : 'Log out' }}
       </button>
@@ -71,11 +71,11 @@ async function handleLogout(): Promise<void> {
     >
       <a
         href="/login"
-        class="px-3 py-1.5 font-medium text-neutral-700 dark:text-neutral-200 hover:text-neutral-900 dark:hover:text-white"
+        class="px-3 py-1.5 font-medium text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800/80 rounded-md focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]"
       >Log in</a>
       <a
         href="/register"
-        class="px-3 py-1.5 font-medium text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-100 rounded-md transition-colors"
+        class="px-3 py-1.5 font-medium text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-md focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 shadow-xs hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]"
       >Register</a>
     </div>
   </nav>

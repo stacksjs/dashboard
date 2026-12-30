@@ -14,7 +14,7 @@
     @include('head')
   </head>
   <body class="min-h-screen antialiased text-neutral-900 dark:text-neutral-100 bg-neutral-50 dark:bg-neutral-950">
-    <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-900 focus:bg-white focus:rounded sr-only focus:not-sr-only">Skip to content</a>
+    <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-900 focus:bg-white focus:rounded duration-150 ease-in-out transition-colors motion-reduce:transition-none sr-only focus:not-sr-only">Skip to content</a>
     <AuthNav />
     <main id="main" tabindex="-1">
       @yield('content')

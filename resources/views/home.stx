@@ -68,13 +68,13 @@ async function handleLogout(): Promise<void> {
     <div class="flex flex-wrap gap-3 mt-8">
       <a
         href="/"
-        class="px-4 py-2 font-medium text-neutral-700 text-sm dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-300 rounded-lg dark:border-neutral-700 transition-colors"
+        class="px-4 py-2 font-medium text-neutral-800 text-sm dark:text-neutral-100 bg-neutral-100/80 dark:bg-neutral-800/80 hover:bg-neutral-200/85 dark:hover:bg-neutral-700/90 border border-neutral-300/80 rounded-lg dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 hover:border-neutral-400 dark:hover:border-neutral-500 shadow-xs duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98]"
       >Back to welcome</a>
       <button
         type="button"
         :disabled="isSigningOut()"
         @click="handleLogout"
-        class="px-4 py-2 font-medium text-sm text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-100 rounded-lg disabled:opacity-50 transition-colors"
+        class="px-4 py-2 font-medium text-sm text-white dark:text-neutral-900 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-lg focus-visible:outline-none focus-visible:ring-[#0A84FF]/80 focus-visible:ring-2 shadow-sm disabled:opacity-50 hover:shadow duration-150 ease-in-out transition-all motion-reduce:transition-none active:scale-[0.98] disabled:pointer-events-none"
       >
         {{ isSigningOut() ? 'Signing out...' : 'Sign out' }}
       </button>

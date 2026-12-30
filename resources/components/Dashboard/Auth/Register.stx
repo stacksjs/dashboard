@@ -281,11 +281,11 @@ function handleSubmit(): void {
           />
           <span class="text-neutral-600 text-sm dark:text-neutral-400">
             {{ ssrAuth.register.agreePrefix }}
-            <a :show="!termsUrl()" @if(!ssrTermsUrl)x-no-cloak@endif href="{{ ssrDefaultTermsHref }}" class="text-blue-600 dark:text-blue-400 hover:text-blue-500">{{ ssrAuth.register.termsOfService }}</a>
-<a :show="termsUrl()" @if(ssrTermsUrl)x-no-cloak@endif href="{{ ssrTermsUrl || ssrDefaultTermsHref }}" :href="localizedTermsHref()" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 hover:text-blue-500">{{ ssrAuth.register.termsOfService }}</a>
+            <a :show="!termsUrl()" @if(!ssrTermsUrl)x-no-cloak@endif href="{{ ssrDefaultTermsHref }}" class="text-blue-600 underline-offset-4 dark:text-blue-400 hover:text-blue-500 hover:underline dark:hover:text-blue-300 duration-150 ease-in-out transition-colors motion-reduce:transition-none">{{ ssrAuth.register.termsOfService }}</a>
+<a :show="termsUrl()" @if(ssrTermsUrl)x-no-cloak@endif href="{{ ssrTermsUrl || ssrDefaultTermsHref }}" :href="localizedTermsHref()" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline-offset-4 dark:text-blue-400 hover:text-blue-500 hover:underline dark:hover:text-blue-300 duration-150 ease-in-out transition-colors motion-reduce:transition-none">{{ ssrAuth.register.termsOfService }}</a>
             {{ ssrAuth.register.agreeAnd }}
-            <a :show="!privacyUrl() && !termsUrl()" @if(!ssrPrivacyUrl && !ssrTermsUrl)x-no-cloak@endif href="{{ ssrDefaultPrivacyHref }}" class="text-blue-600 dark:text-blue-400 hover:text-blue-500">{{ ssrAuth.register.privacyPolicy }}</a>
-<a :show="privacyUrl() || termsUrl()" @if(ssrPrivacyUrl || ssrTermsUrl)x-no-cloak@endif href="{{ ssrPrivacyUrl || ssrDefaultPrivacyHref }}" :href="localizedPrivacyHref()" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 hover:text-blue-500">{{ ssrAuth.register.privacyPolicy }}</a>
+            <a :show="!privacyUrl() && !termsUrl()" @if(!ssrPrivacyUrl && !ssrTermsUrl)x-no-cloak@endif href="{{ ssrDefaultPrivacyHref }}" class="text-blue-600 underline-offset-4 dark:text-blue-400 hover:text-blue-500 hover:underline dark:hover:text-blue-300 duration-150 ease-in-out transition-colors motion-reduce:transition-none">{{ ssrAuth.register.privacyPolicy }}</a>
+<a :show="privacyUrl() || termsUrl()" @if(ssrPrivacyUrl || ssrTermsUrl)x-no-cloak@endif href="{{ ssrPrivacyUrl || ssrDefaultPrivacyHref }}" :href="localizedPrivacyHref()" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline-offset-4 dark:text-blue-400 hover:text-blue-500 hover:underline dark:hover:text-blue-300 duration-150 ease-in-out transition-colors motion-reduce:transition-none">{{ ssrAuth.register.privacyPolicy }}</a>
           </span>
         </label>
           <p :if="fieldError('terms')" role="alert" class="mt-1 text-red-600 text-sm dark:text-red-400">{{ fieldError('terms') }}</p>
@@ -316,7 +316,7 @@ function handleSubmit(): void {
   <!-- Login Link -->
     <p :show="showLogin()" @if(ssrShowLogin)x-no-cloak@endif data-auth-footer class="mt-6 text-center text-sm">
       {{ ssrAuth.register.haveAccount }}
-      <a href="{{ ssrLoginHref }}" :href="signInHref()" class="font-medium text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300">
+      <a href="{{ ssrLoginHref }}" :href="signInHref()" class="font-medium text-blue-600 underline-offset-4 dark:text-blue-400 hover:text-blue-500 hover:underline dark:hover:text-blue-300 duration-150 ease-in-out transition-colors motion-reduce:transition-none">
         {{ ssrAuth.register.signInLink }}
       </a>
     </p>

@@ -109,12 +109,31 @@ function submit(): void {
 }
 [data-stx-auth-card] h1 { color: var(--stx-auth-fg); }
 [data-stx-auth-card] [data-auth-subtitle] { color: var(--stx-auth-fg-muted); }
+[data-stx-auth-card] button {
+  transition: color 150ms ease-in-out, background-color 150ms ease-in-out, border-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
+}
 [data-stx-auth-card] [data-dashboard-button="primary"] {
   background-image: none;
   background-color: var(--stx-auth-accent);
   color: var(--stx-auth-accent-ink);
+  transition: background-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
 }
 [data-stx-auth-card] [data-dashboard-button="primary"]:hover:not(:disabled) {
   background-color: var(--stx-auth-accent-hover);
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--stx-accent, #3b82f6) 45%, transparent);
+}
+[data-stx-auth-card] [data-dashboard-button="primary"]:active:not(:disabled) {
+  transform: scale(0.985);
+}
+[data-stx-auth-card] [data-dashboard-button="primary"]:disabled {
+  pointer-events: none;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-stx-auth-card] button,
+  [data-stx-auth-card] [data-dashboard-button="primary"] {
+    transition: none;
+    transform: none;
+  }
 }
 </style>
