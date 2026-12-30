@@ -138,6 +138,11 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       expect(lbScreen.texts().some(t => t.includes('Chris'))).toBe(true)
       expect(lbScreen.byTestID('mobile-lb-budget')).toBeDefined()
       expect(lbScreen.texts().some(t => t.includes('$500.00'))).toBe(true)
+      const memberRow = lbScreen.byTestID('mobile-lb-member')
+      expect(memberRow).toBeDefined()
+      lbScreen.press(memberRow!)
+      await lbScreen.waitFor(() => Boolean(lbScreen.byTestID('mobile-member-detail')), 'mobile leaderboard opens 14-day member drill-down')
+      expect(lbScreen.texts().some(t => t.includes('claude-sonnet-4'))).toBe(true)
       expect(lbScreen.mutationErrors).toEqual([])
 
       const settingsScreen = mountNativeScreen(bundle.code!, 'Settings', {
@@ -146,6 +151,9 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
         api: createMockApi(db),
       })
       await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Chris · Claude Max')), 'mobile settings loads connected AI account')
+      await settingsScreen.waitFor(() => settingsScreen.texts().some(t => t.includes('Growth HQ')), 'mobile settings loads dynamic boards for management')
+      expect(settingsScreen.byTestID('mobile-integrations-card')).toBeDefined()
+      expect(settingsScreen.byTestID('mobile-boards-card')).toBeDefined()
       expect(settingsScreen.mutationErrors).toEqual([])
     }
     finally {
@@ -191,6 +199,16 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       await desktopMain.waitFor(() => desktopMain.texts().some(t => t.includes('Connect Claude, Codex, Antigravity')), 'desktop shows graceful unlinked fallback')
       expect(desktopMain.texts().some(t => t.includes('$500'))).toBe(true)
       expect(desktopMain.mutationErrors).toEqual([])
+
+      const desktopSettings = mountNativeScreen(desktopBundle.code!, 'Settings', {
+        platform: 'macos',
+        colorScheme: 'dark',
+        api: createMockApi(db),
+      })
+      await desktopSettings.waitFor(() => desktopSettings.texts().some(t => t.includes('Stacks HQ')), 'desktop settings loads boards and integrations')
+      expect(desktopSettings.byTestID('desktop-integrations-card')).toBeDefined()
+      expect(desktopSettings.byTestID('desktop-boards-card')).toBeDefined()
+      expect(desktopSettings.mutationErrors).toEqual([])
 
       const tvScreen = mountNativeScreen(tvBundle.code!, 'TV', {
         platform: 'ios',
