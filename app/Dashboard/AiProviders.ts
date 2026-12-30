@@ -122,12 +122,13 @@ export function estimateAiCostUsd(
   let rates = def?.pricingPerMillion ?? { input: 2.5, output: 10.0, cached: 0.3 }
 
   if (lower.includes('opus')) rates = { input: 15.0, output: 75.0, cached: 1.5 }
-  else if (lower.includes('haiku') || lower.includes('flash') || lower.includes('mini') || lower.includes('nano'))
+  else if (/(?:^|[-_/.])(?:haiku|flash|mini|nano)(?:$|[-_/.])/.test(lower))
     rates = { input: 0.4, output: 1.6, cached: 0.05 }
-  else if (lower.includes('sonnet')) rates = { input: 3.0, output: 15.0, cached: 0.3 }
+  else if (lower.includes('sonnet') || lower.includes('fable'))
+    rates = { input: 3.0, output: 15.0, cached: 0.3 }
   else if (lower.includes('o3') || lower.includes('codex') || lower.includes('gpt-5'))
     rates = { input: 2.5, output: 10.0, cached: 0.625 }
-  else if (lower.includes('gemini-2.5-pro') || lower.includes('gemini-3') || lower.includes('antigravity'))
+  else if (lower.includes('gemini') || lower.includes('antigravity'))
     rates = { input: 1.25, output: 10.0, cached: 0.31 }
 
   const raw = (Math.max(0, inputTokens) * rates.input

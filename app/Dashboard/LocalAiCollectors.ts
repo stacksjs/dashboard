@@ -36,7 +36,28 @@ interface BucketAccumulator {
   sessions: Set<string>
 }
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'cache', 'bin', 'media_cas', 'crashes', 'plugin_data'])
+const SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'cache',
+  'bin',
+  'media_cas',
+  'crashes',
+  'plugin_data',
+  'builtin',
+  'conversations',
+  'annotations',
+  'chapter_titles',
+  'presence',
+  'sidecar_data',
+  'browser_evidence',
+  'persistent_terminals',
+  'plugin_cli_shims',
+  'daemon',
+  'lib',
+  'log',
+  'scratch',
+])
 
 function toUtcHourBucket(tsMs: number): { bucketStart: string; bucketEnd: string } {
   const start = new Date(tsMs)
@@ -45,7 +66,13 @@ function toUtcHourBucket(tsMs: number): { bucketStart: string; bucketEnd: string
   return { bucketStart: start.toISOString(), bucketEnd: end.toISOString() }
 }
 
-function walkRecentFiles(rootDir: string, extensions: string[], cutoffMs: number, maxFiles: number): string[] {
+function walkRecentFiles(
+  rootDir: string,
+  extensions: string[],
+  cutoffMs: number,
+  maxFiles: number,
+  fileFilter?: (fullPath: string, fileName: string) => boolean,
+): string[] {
   if (!existsSync(rootDir)) return []
   const found: Array<{ path: string; mtimeMs: number }> = []
   const stack = [rootDir]
@@ -66,6 +93,7 @@ function walkRecentFiles(rootDir: string, extensions: string[], cutoffMs: number
         stack.push(full)
       }
       else if (entry.isFile() && extensions.some(ext => entry.name.endsWith(ext))) {
+        if (fileFilter && !fileFilter(full, entry.name)) continue
         try {
           const st = statSync(full)
           if (st.mtimeMs >= cutoffMs && st.size > 0 && st.size <= 50 * 1024 * 1024)
@@ -74,6 +102,88 @@ function walkRecentFiles(rootDir: string, extensions: string[], cutoffMs: number
         catch {}
       }
     }
+  }
+
+  return found
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, maxFiles)
+    .map(f => f.path)
+}
+
+function isAllowedAntigravityFile(fullPath: string, fileName: string): boolean {
+  const base = fileName.toLowerCase()
+  if (base === 'transcript_full.jsonl') return false
+  if (base === 'transcript.jsonl') return true
+  const lower = fullPath.toLowerCase()
+  return lower.includes('usage') || lower.includes('telemetry') || lower.includes('chat') || lower.includes('session')
+}
+
+function isAllowedCursorFile(fullPath: string): boolean {
+  const lower = fullPath.toLowerCase()
+  return lower.includes('usage') || lower.includes('telemetry') || lower.includes('session')
+}
+
+function collectAntigravityFiles(
+  home: string,
+  cutoffMs: number,
+  maxFiles: number,
+  overrideDir?: string,
+): string[] {
+  if (overrideDir) {
+    return walkRecentFiles(
+      overrideDir,
+      ['.jsonl', '.json'],
+      cutoffMs,
+      maxFiles,
+      (_full, name) => name.toLowerCase() !== 'transcript_full.jsonl',
+    )
+  }
+
+  const found: Array<{ path: string; mtimeMs: number }> = []
+  const seen = new Set<string>()
+  const pushIfRecent = (fullPath: string): void => {
+    if (seen.has(fullPath)) return
+    try {
+      const st = statSync(fullPath)
+      if (st.isFile() && st.mtimeMs >= cutoffMs && st.size > 0 && st.size <= 50 * 1024 * 1024) {
+        seen.add(fullPath)
+        found.push({ path: fullPath, mtimeMs: st.mtimeMs })
+      }
+    }
+    catch {}
+  }
+
+  // Fast-path 1: check each conversation's compact transcript directly without crawling unrelated artifacts/metadata
+  const agRoot = join(home, '.gemini', 'antigravity')
+  const brainDir = join(agRoot, 'brain')
+  if (existsSync(brainDir)) {
+    try {
+      for (const entry of readdirSync(brainDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const transcriptPath = join(brainDir, entry.name, '.system_generated', 'logs', 'transcript.jsonl')
+        pushIfRecent(transcriptPath)
+      }
+    }
+    catch {}
+  }
+
+  // Fast-path 2: check top-level usage/telemetry files directly inside ~/.gemini/antigravity (non-recursive)
+  if (existsSync(agRoot)) {
+    try {
+      for (const entry of readdirSync(agRoot, { withFileTypes: true })) {
+        if (!entry.isFile()) continue
+        if (!entry.name.endsWith('.jsonl') && !entry.name.endsWith('.json')) continue
+        const full = join(agRoot, entry.name)
+        if (isAllowedAntigravityFile(full, entry.name)) pushIfRecent(full)
+      }
+    }
+    catch {}
+  }
+
+  // Also scan ~/.gemini/tmp for Gemini CLI / session telemetry files
+  const tmpDir = join(home, '.gemini', 'tmp')
+  for (const file of walkRecentFiles(tmpDir, ['.jsonl', '.json'], cutoffMs, maxFiles, isAllowedAntigravityFile)) {
+    pushIfRecent(file)
   }
 
   return found
@@ -313,9 +423,6 @@ export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}
   const home = options.homeDir ?? homedir()
   const lookbackHours = Math.max(1, options.lookbackHours ?? 24 * 30)
   const cutoffMs = Date.now() - lookbackHours * 3_600_000
-  const candidateDirs = options.overrideDir
-    ? [options.overrideDir]
-    : [join(home, '.gemini', 'antigravity'), join(home, '.gemini', 'tmp')]
   const buckets = new Map<string, BucketAccumulator>()
 
   const inspectRecord = (obj: any, fallbackMs: number, sessionKey: string): void => {
@@ -352,58 +459,46 @@ export function collectLocalAntigravityUsage(options: LocalCollectorOptions = {}
     }
   }
 
-  for (const dir of candidateDirs) {
-    const files = walkRecentFiles(dir, ['.jsonl', '.json'], cutoffMs, options.maxFiles ?? 250)
-    for (const file of files) {
-      const fileBase = basename(file).toLowerCase()
-      // Never read transcript_full.jsonl (duplicates compact transcript.jsonl and carries full payloads)
-      if (fileBase === 'transcript_full.jsonl') continue
+  const files = collectAntigravityFiles(home, cutoffMs, options.maxFiles ?? 250, options.overrideDir)
+  for (const file of files) {
+    const fileBase = basename(file).toLowerCase()
+    // Never read transcript_full.jsonl (duplicates compact transcript.jsonl and carries full payloads)
+    if (fileBase === 'transcript_full.jsonl') continue
 
-      if (!options.overrideDir) {
-        const lower = file.toLowerCase()
-        const isAllowed = fileBase === 'transcript.jsonl'
-          || lower.includes('usage')
-          || lower.includes('telemetry')
-          || lower.includes('chat')
-          || lower.includes('session')
-        if (!isAllowed) continue
-      }
+    let text = ''
+    let fallbackMs = Date.now()
+    try {
+      fallbackMs = statSync(file).mtimeMs
+      text = readFileSync(file, 'utf8')
+    }
+    catch { continue }
 
-      let text = ''
-      let fallbackMs = Date.now()
-      try {
-        fallbackMs = statSync(file).mtimeMs
-        text = readFileSync(file, 'utf8')
-      }
-      catch { continue }
+    if (!text.includes('Token') && !text.includes('token') && !text.includes('usage')) continue
 
-      if (!text.includes('Token') && !text.includes('token') && !text.includes('usage')) continue
-
-      if (file.endsWith('.jsonl')) {
-        for (const line of text.split('\n')) {
-          if (!line || (!line.includes('Token') && !line.includes('token') && !line.includes('usage'))) continue
-          try { inspectRecord(JSON.parse(line), fallbackMs, file) }
-          catch {}
-        }
-      }
-      else {
-        try {
-          const parsed = JSON.parse(text)
-          if (Array.isArray(parsed)) {
-            for (const item of parsed) inspectRecord(item, fallbackMs, file)
-          }
-          else if (parsed && typeof parsed === 'object') {
-            inspectRecord(parsed, fallbackMs, file)
-            if (Array.isArray(parsed.sessions)) {
-              for (const s of parsed.sessions) inspectRecord(s, fallbackMs, String(s?.id ?? file))
-            }
-            if (Array.isArray(parsed.messages)) {
-              for (const m of parsed.messages) inspectRecord(m, fallbackMs, String(m?.sessionId ?? file))
-            }
-          }
-        }
+    if (file.endsWith('.jsonl')) {
+      for (const line of text.split('\n')) {
+        if (!line || (!line.includes('Token') && !line.includes('token') && !line.includes('usage'))) continue
+        try { inspectRecord(JSON.parse(line), fallbackMs, file) }
         catch {}
       }
+    }
+    else {
+      try {
+        const parsed = JSON.parse(text)
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) inspectRecord(item, fallbackMs, file)
+        }
+        else if (parsed && typeof parsed === 'object') {
+          inspectRecord(parsed, fallbackMs, file)
+          if (Array.isArray(parsed.sessions)) {
+            for (const s of parsed.sessions) inspectRecord(s, fallbackMs, String(s?.id ?? file))
+          }
+          if (Array.isArray(parsed.messages)) {
+            for (const m of parsed.messages) inspectRecord(m, fallbackMs, String(m?.sessionId ?? file))
+          }
+        }
+      }
+      catch {}
     }
   }
 
@@ -439,12 +534,14 @@ export function collectLocalCursorUsage(options: LocalCollectorOptions = {}): Ai
   }
 
   for (const dir of candidateDirs) {
-    const files = walkRecentFiles(dir, ['.jsonl', '.json'], cutoffMs, options.maxFiles ?? 150)
+    const files = walkRecentFiles(
+      dir,
+      ['.jsonl', '.json'],
+      cutoffMs,
+      options.maxFiles ?? 150,
+      options.overrideDir ? undefined : full => isAllowedCursorFile(full),
+    )
     for (const file of files) {
-      if (!options.overrideDir) {
-        const lower = file.toLowerCase()
-        if (!lower.includes('usage') && !lower.includes('telemetry') && !lower.includes('session')) continue
-      }
       let text = ''
       let fallbackMs = Date.now()
       try {
@@ -492,7 +589,7 @@ export function collectLocalAiUsage(provider: string, options: LocalCollectorOpt
 
 /**
  * Privacy-first diagnostic probe across all local AI CLI providers.
- * Inspects directory presence and aggregate numeric token totals only — never reads prompts.
+ * Inspects directory presence and aggregate numeric token totals only - never reads prompts.
  */
 export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): LocalCollectorDiagnostic[] {
   const home = options.homeDir ?? homedir()
@@ -503,45 +600,42 @@ export function diagnoseLocalAiCollectors(options: LocalCollectorOptions = {}): 
     provider: 'claude' | 'codex' | 'gemini' | 'cursor'
     name: string
     paths: string[]
-    exts: string[]
+    countRecentFiles: () => number
     collect: () => AiUsageBucket[]
   }> = [
     {
       provider: 'claude',
       name: 'Claude Code',
       paths: [join(home, '.claude', 'projects')],
-      exts: ['.jsonl'],
+      countRecentFiles: () => walkRecentFiles(join(home, '.claude', 'projects'), ['.jsonl'], cutoff7dMs, options.maxFiles ?? 250).length,
       collect: () => collectLocalClaudeUsage({ ...options, homeDir: home, lookbackHours: 168 }),
     },
     {
       provider: 'codex',
       name: 'OpenAI Codex CLI',
       paths: [join(home, '.codex', 'sessions')],
-      exts: ['.jsonl'],
+      countRecentFiles: () => walkRecentFiles(join(home, '.codex', 'sessions'), ['.jsonl'], cutoff7dMs, options.maxFiles ?? 250).length,
       collect: () => collectLocalCodexUsage({ ...options, homeDir: home, lookbackHours: 168 }),
     },
     {
       provider: 'gemini',
       name: 'Antigravity / Gemini',
       paths: [join(home, '.gemini', 'antigravity'), join(home, '.gemini', 'tmp')],
-      exts: ['.jsonl', '.json'],
+      countRecentFiles: () => collectAntigravityFiles(home, cutoff7dMs, options.maxFiles ?? 250).length,
       collect: () => collectLocalAntigravityUsage({ ...options, homeDir: home, lookbackHours: 168 }),
     },
     {
       provider: 'cursor',
       name: 'Cursor IDE',
       paths: [join(home, '.cursor')],
-      exts: ['.jsonl', '.json'],
+      countRecentFiles: () => walkRecentFiles(join(home, '.cursor'), ['.jsonl', '.json'], cutoff7dMs, options.maxFiles ?? 150, full => isAllowedCursorFile(full)).length,
       collect: () => collectLocalCursorUsage({ ...options, homeDir: home, lookbackHours: 168 }),
     },
   ]
 
   return specs.map((spec) => {
     const existingPaths = spec.paths.filter(p => existsSync(p))
-    let recentFileCount = 0
-    for (const dir of existingPaths) {
-      recentFileCount += walkRecentFiles(dir, spec.exts, cutoff7dMs, options.maxFiles ?? 250).length
-    }
+    const recentFileCount = existingPaths.length > 0 ? spec.countRecentFiles() : 0
     const buckets7d = spec.collect()
     const buckets24h = buckets7d.filter(b => b.bucketStart >= cutoff24hIso)
     const tokens7d = buckets7d.reduce((sum, b) => sum + b.totalTokens, 0)

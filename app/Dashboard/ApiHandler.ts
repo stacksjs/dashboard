@@ -15,12 +15,14 @@ import { type DigestTarget, formatLeaderboardCsv, sendLeaderboardDigest } from '
 import {
   type AiConnectionMode,
   buildLocalSyncCommand,
+  formatCompactTokens,
+  formatUsd,
   listAiProviders,
   normalizeAiProvider,
   resolveProviderBaseUrl,
 } from './AiProviders'
 import { collectOptInLocalAiAccounts, syncAllCloudAiAccounts, syncSingleAiAccount, testAiAccount } from './AiSyncService'
-import type { LocalCollectorOptions } from './LocalAiCollectors'
+import { diagnoseLocalAiCollectors, type LocalCollectorOptions } from './LocalAiCollectors'
 import {
   addTileToBoard,
   type AiAccountRecord,
@@ -173,7 +175,10 @@ function requiresAdminToken(method: string, path: string): boolean {
   if (method === 'GET' && /^\/api\/tv\/pair\/[A-Za-z0-9-]+\/status$/i.test(path)) return false
   if (method === 'POST' && /^\/api\/ai-accounts\/\d+\/usage$/i.test(path)) return false
   if (method === 'POST' && /^\/api\/tiles\/[a-z0-9-]+\/push$/i.test(path)) return false
-  if (method === 'GET' && (path === '/api/integrations' || path === '/api/ai-accounts' || path === '/api/team-members'))
+  if (
+    method === 'GET'
+    && (path === '/api/integrations' || path === '/api/ai-accounts' || path === '/api/ai-accounts/local-doctor' || path === '/api/team-members')
+  )
     return true
   return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
 }
@@ -387,6 +392,30 @@ export async function handleDashboardApiRequest(
     // ========================================================================
     if (method === 'GET' && path === '/api/ai-providers') {
       return json({ providers: listAiProviders() })
+    }
+
+    if (method === 'GET' && path === '/api/ai-accounts/local-doctor') {
+      const diagnostics = diagnoseLocalAiCollectors(options?.collectorOptions)
+      return json({
+        ok: true,
+        checkedAt: new Date().toISOString(),
+        providers: diagnostics.map(d => ({
+          provider: d.provider,
+          name: d.name,
+          detected: d.existingPaths.length > 0,
+          hasRecentUsage: d.tokens7d > 0,
+          recentFileCount: d.recentFileCount,
+          buckets24h: d.buckets24h,
+          tokens24hRaw: d.tokens24h,
+          tokens24h: formatCompactTokens(d.tokens24h),
+          buckets7d: d.buckets7d,
+          tokens7dRaw: d.tokens7d,
+          tokens7d: formatCompactTokens(d.tokens7d),
+          estimatedCost7dUsd: d.estimatedCost7dUsd,
+          estimatedCost7d: formatUsd(d.estimatedCost7dUsd),
+          modelsDetected: d.modelsDetected,
+        })),
+      })
     }
 
     if (method === 'GET' && path === '/api/ai-accounts') {

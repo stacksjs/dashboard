@@ -2,7 +2,9 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
-import type { AiUsageBucket } from '../../app/Dashboard/AiProviders'
+import { type AiUsageBucket, estimateAiCostUsd } from '../../app/Dashboard/AiProviders'
+import { handleDashboardApiRequest } from '../../app/Dashboard/ApiHandler'
+import { openDashboardDb, seedDashboardDatabase } from '../../app/Dashboard/Database'
 import {
   collectLocalAntigravityUsage,
   collectLocalClaudeUsage,
@@ -216,22 +218,57 @@ describe('Local AI Sync Config, Multi-Provider Sync & macOS LaunchAgent', () => 
     expect(codexBuckets[0]?.cachedTokens).toBe(600)
     expect(codexBuckets[0]?.outputTokens).toBe(200)
 
-    // 3. Antigravity compact transcript.jsonl parsed; transcript_full.jsonl ignored to prevent double-count
+    // 3. Antigravity compact transcript.jsonl parsed; transcript_full.jsonl and unrelated metadata JSON ignored
     const agDir = join(fakeHome, '.gemini', 'antigravity', 'brain', 'conv-1', '.system_generated', 'logs')
     mkdirSync(agDir, { recursive: true })
+    const agNoiseDir = join(fakeHome, '.gemini', 'antigravity', 'annotations')
+    mkdirSync(agNoiseDir, { recursive: true })
+    for (let i = 0; i < 15; i += 1) {
+      writeFileSync(join(agNoiseDir, `meta-${i}.json`), JSON.stringify({ token: 'noise', note: i }))
+    }
     const agLine = JSON.stringify({ created_at: nowIso, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 4000, output_tokens: 500, cache_read_tokens: 1500 })
     writeFileSync(join(agDir, 'transcript.jsonl'), `${agLine}\n`)
     writeFileSync(join(agDir, 'transcript_full.jsonl'), `${agLine}\n`)
 
-    const agBuckets = collectLocalAntigravityUsage({ homeDir: fakeHome, lookbackHours: 24 })
+    const agBuckets = collectLocalAntigravityUsage({ homeDir: fakeHome, lookbackHours: 24, maxFiles: 5 })
     expect(agBuckets.length).toBe(1)
     expect(agBuckets[0]?.model).toBe('gemini-4-neon-high')
     expect(agBuckets[0]?.totalTokens).toBe(6000)
 
-    // 4. diagnoseLocalAiCollectors & --doctor CLI output
-    const diags = diagnoseLocalAiCollectors({ homeDir: fakeHome })
+    // 4. Model pricing covers Gemini 4 / Antigravity, Claude Fable, and Flash tiers cleanly
+    expect(estimateAiCostUsd('gemini', 1_000_000, 1_000_000, 0, 'gemini-4-neon-xhigh')).toBe(11.25)
+    expect(estimateAiCostUsd('gemini', 1_000_000, 1_000_000, 0, 'gemini-3-flash')).toBe(2)
+    expect(estimateAiCostUsd('claude', 1_000_000, 1_000_000, 0, 'claude-fable-5-2')).toBe(18)
+
+    // 5. diagnoseLocalAiCollectors & --doctor CLI output (noise files do not inflate recentFileCount)
+    const diags = diagnoseLocalAiCollectors({ homeDir: fakeHome, maxFiles: 5 })
     expect(diags.map(d => d.provider)).toEqual(['claude', 'codex', 'gemini', 'cursor'])
     expect(diags.slice(0, 3).every(d => d.tokens7d > 0)).toBe(true)
+    const agDiag = diags.find(d => d.provider === 'gemini')
+    expect(agDiag?.recentFileCount).toBe(1)
+
+    // 6. GET /api/ai-accounts/local-doctor enforces DASHBOARD_API_TOKEN and omits filesystem paths
+    const db = openDashboardDb(':memory:')
+    seedDashboardDatabase(db)
+    const unauthRes = await handleDashboardApiRequest(
+      new Request('http://127.0.0.1:3280/api/ai-accounts/local-doctor'),
+      db,
+      { adminToken: 'team-secret-123', collectorOptions: { homeDir: fakeHome, maxFiles: 5 } },
+    )
+    expect(unauthRes.status).toBe(401)
+
+    const authRes = await handleDashboardApiRequest(
+      new Request('http://127.0.0.1:3280/api/ai-accounts/local-doctor', {
+        headers: { 'X-Dashboard-Token': 'team-secret-123' },
+      }),
+      db,
+      { adminToken: 'team-secret-123', collectorOptions: { homeDir: fakeHome, maxFiles: 5 } },
+    )
+    expect(authRes.status).toBe(200)
+    const doctorBody = await authRes.json() as { ok: boolean; providers: Array<{ provider: string; hasRecentUsage: boolean; tokens7dRaw: number }> }
+    expect(doctorBody.ok).toBe(true)
+    expect(JSON.stringify(doctorBody)).not.toContain(fakeHome)
+    expect(doctorBody.providers.find(p => p.provider === 'gemini')?.tokens7dRaw).toBe(6000)
 
     const doctorLines: string[] = []
     const docRes = await runSyncCli(['--doctor'], {
