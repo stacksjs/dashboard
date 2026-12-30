@@ -74,12 +74,34 @@ const downloadsSub = state('665 org pkgs · 15 orgs')
 const nowTrack = state('Midnight City (Instrumental)')
 const nowArtist = state('M83 · Apple Music')
 
+interface MobileCustomTile {
+  id: number
+  title: string
+  type: string
+  position: string
+  summary: string
+}
+
 const opsDeployHeadline = state('stacks-dashboard · prod · 6m ago')
 const opsTasksHeadline = state('5 / 7 sprint priorities complete')
 const opsLatencyText = state('34ms')
 const opsLatencySub = state('Global P95 · -11.2%')
 const opsTelemetryText = state('24% CPU · 48% RAM')
 const opsTelemetrySub = state('61% Disk · 142h uptime')
+const customTiles = state<MobileCustomTile[]>([])
+
+function summarizeTileData(tile: { type: string; data: Record<string, any> }): string {
+  const d = tile.data ?? {}
+  if (tile.type === 'ai-token-usage') return `${d.totalTokens ?? '0'} tokens · ${d.totalCost ?? '$0.00'}`
+  if (tile.type === 'metrics-sparkline') return `${d.label ?? 'Metric'}: ${d.value ?? '0'}${d.unit ?? ''} ${d.delta ?? ''}`.trim()
+  if (tile.type === 'uptime-status') return `${d.uptimePct ?? 99.98}% · ${d.avgLatencyMs ?? 34}ms avg`
+  if (tile.type === 'system-telemetry') return `${d.cpuPct ?? 0}% CPU · ${d.memoryPct ?? 0}% RAM · ${d.diskPct ?? 0}% Disk`
+  if (tile.type === 'tasks-markdown') return `${d.completed ?? 0} / ${d.total ?? 0} complete`
+  if (tile.type === 'deploy-feed' && Array.isArray(d.deploys) && d.deploys[0]) return `${d.deploys[0].app} (${d.deploys[0].env}) · ${d.deploys[0].ago}`
+  if (tile.type === 'time-weather') return `${d.city ?? 'Los Angeles'} · ${d.tempC ?? 23}°C · ${d.condition ?? 'Clear'}`
+  if (typeof d.value === 'string' || typeof d.value === 'number') return `${d.label ? `${d.label}: ` : ''}${d.value}${d.delta ? ` (${d.delta})` : ''}`
+  return `${tile.type} · live`
+}
 
 function tick(): void {
   clockText.set(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
@@ -128,9 +150,17 @@ async function loadBoard(slug: string = activeBoard()): Promise<void> {
   try {
     const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
     if (!res.ok) return
-    const board = await res.json() as { name?: string; tiles?: Array<{ tileKey?: string; type: string; data: Record<string, any> }> }
+    const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
     if (board.name) boardTitle.set(board.name)
-    for (const tile of board.tiles ?? []) {
+    const list = board.tiles ?? []
+    customTiles.set(list.map((t, idx) => ({
+      id: Number(t.id ?? idx + 1),
+      title: String(t.title ?? t.type),
+      type: t.type,
+      position: String(t.position ?? 'a1'),
+      summary: summarizeTileData(t),
+    })))
+    for (const tile of list) {
       if (tile.type === 'time-weather') {
         const tc = Number(tile.data.tempC ?? 23)
         tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
@@ -308,6 +338,20 @@ onMount(() => {
           <Text class="text-[12px] text-slate-600 dark:text-white/70">Tap to connect Claude, Codex, Antigravity, OpenRouter, or Cursor in Settings.</Text>
         </View>
       </Pressable>
+
+      {{-- Custom Board Tiles (shown when a custom board is selected) --}}
+      <View :if="activeBoard() !== 'studio' && activeBoard() !== 'ops'" class="flex-col gap-3" testID="mobile-custom-tiles">
+        <View :if="customTiles().length === 0" class="p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <Text class="text-[13px] text-slate-600 dark:text-white/70">No tiles on this board yet. Add tiles from the Web Layout editor.</Text>
+        </View>
+        <View :for="tile in customTiles()" class="flex-col gap-1.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60" :text="tile.title" />
+            <Text class="font-mono text-[#0A84FF] text-[11px]" :text="tile.position" />
+          </View>
+          <Text class="font-mono font-semibold text-[15px] text-slate-900 dark:text-white" :text="tile.summary" />
+        </View>
+      </View>
 
       {{-- Engineering Ops Cards (shown when Engineering Ops board is active) --}}
       <View :if="activeBoard() === 'ops'" class="flex-col gap-3">

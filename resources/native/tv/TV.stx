@@ -88,21 +88,63 @@ const aiBudgetDetail = derived(() => {
 })
 const aiWindow = state<'24h' | '7d' | '30d'>('24h')
 
+interface TvCustomTile {
+  id: number
+  title: string
+  type: string
+  position: string
+  summary: string
+}
+
 const analyticsText = state('248.6k')
 const analyticsSub = state('418 live · +31.2%')
+const analyticsReferrers = state('github.com 84.2k · stacksjs.com 62.9k · x.com 31.4k')
 const logRateText = state('4.2k/s')
 const logSub = state('99.4% 2xx · 0.08% err')
+const logLatestLine = state('INFO edge-router POST /api/tv/pair/confirm 200 14ms')
 const ticketsText = state('42 Open · 19 Closed · 7 New')
+const ticketsRecentLine = state('#3145 tvOS Focus Guide · #3144 SQLite WAL tuning')
 const downloadsText = state('19.47M')
 const downloadsSub = state('665 org pkgs · 15 orgs')
+const downloadsTopLine = state('ts-webp 5.43M · ts-cloud 494k · @ts-cloud/core 484k')
 const uptimeText = state('99.98%')
 const uptimeSub = state('Operational · 34ms avg')
+const uptimeMonitors = state<string[]>([
+  '● stacksjs.com · 26ms',
+  '● bughq.org · 32ms',
+  '● statushq.org · 31ms',
+  '● analyticshq.org · 38ms',
+])
 const nowTrack = state('Midnight City (Instrumental)')
 const nowSource = state('Apple Music')
 const nowArtist = state('M83 · AirPlay LA Studio')
+
+const opsClocksLine = state('San Francisco · New York · Antwerp · Tokyo')
+const opsDeploys = state<string[]>(['stacks-dashboard (prod) · 6m ago', 'pantry-registry (prod) · 48m ago'])
+const opsTasksHeadline = state('5 / 7 sprint priorities complete')
+const opsTasks = state<string[]>([])
+const opsLatencyText = state('34ms')
+const opsLatencySub = state('Global P95 · -11.2%')
+const opsTelemetryText = state('24% CPU · 48% RAM')
+const opsTelemetrySub = state('61% Disk · 142h uptime')
+const customTiles = state<TvCustomTile[]>([])
+
 const focusedTile = state('time-weather')
 const spotlightTile = state<string | null>(null)
 const spotlightKind = state<'generic' | 'leaderboard'>('generic')
+
+function summarizeTileData(tile: { type: string; data: Record<string, any> }): string {
+  const d = tile.data ?? {}
+  if (tile.type === 'ai-token-usage') return `${d.totalTokens ?? '0'} tokens · ${d.totalCost ?? '$0.00'}`
+  if (tile.type === 'metrics-sparkline') return `${d.label ?? 'Metric'}: ${d.value ?? '0'}${d.unit ?? ''} ${d.delta ?? ''}`.trim()
+  if (tile.type === 'uptime-status') return `${d.uptimePct ?? 99.98}% · ${d.avgLatencyMs ?? 34}ms avg`
+  if (tile.type === 'system-telemetry') return `${d.cpuPct ?? 0}% CPU · ${d.memoryPct ?? 0}% RAM · ${d.diskPct ?? 0}% Disk`
+  if (tile.type === 'tasks-markdown') return `${d.completed ?? 0} / ${d.total ?? 0} complete`
+  if (tile.type === 'deploy-feed' && Array.isArray(d.deploys) && d.deploys[0]) return `${d.deploys[0].app} (${d.deploys[0].env}) · ${d.deploys[0].ago}`
+  if (tile.type === 'time-weather') return `${d.city ?? 'Los Angeles'} · ${d.tempC ?? 23}°C · ${d.condition ?? 'Clear'}`
+  if (typeof d.value === 'string' || typeof d.value === 'number') return `${d.label ? `${d.label}: ` : ''}${d.value}${d.delta ? ` (${d.delta})` : ''}`
+  return `${tile.type} · live`
+}
 const rotationActive = state(false)
 
 function tick(): void {
@@ -200,9 +242,17 @@ async function fetchBoard(slug: string): Promise<void> {
   try {
     const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
     if (!res.ok) return
-    const board = await res.json() as { name?: string; tiles?: Array<{ tileKey?: string; type: string; data: Record<string, any> }> }
+    const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
     if (board.name) boardTitle.set(board.name)
-    for (const tile of board.tiles ?? []) {
+    const list = board.tiles ?? []
+    customTiles.set(list.map((t, idx) => ({
+      id: Number(t.id ?? idx + 1),
+      title: String(t.title ?? t.type),
+      type: t.type,
+      position: String(t.position ?? 'a1'),
+      summary: summarizeTileData(t),
+    })))
+    for (const tile of list) {
       if (tile.type === 'time-weather') {
         const tc = Number(tile.data.tempC ?? 23)
         tempText.set(`${Math.round(tc * 9 / 5 + 32)}°`)
@@ -226,26 +276,62 @@ async function fetchBoard(slug: string): Promise<void> {
       else if (tile.type === 'analytics-hq') {
         analyticsText.set(String(tile.data.views24h ?? '248.6k'))
         analyticsSub.set(`${tile.data.activeVisitors ?? 418} live · ${tile.data.delta ?? '+31.2%'}`)
+        if (Array.isArray(tile.data.referrers) && tile.data.referrers.length > 0) {
+          analyticsReferrers.set(tile.data.referrers.slice(0, 3).map((r: any) => `${r.name} ${r.visitors}`).join(' · '))
+        }
       }
       else if (tile.type === 'log-hq') {
         logRateText.set(String(tile.data.ratePerSec ?? '4.2k/s'))
         logSub.set(`${tile.data.okPct ?? 99.4}% 2xx · ${tile.data.errPct ?? 0.08}% err`)
+        if (Array.isArray(tile.data.entries) && tile.data.entries[0]) {
+          const e = tile.data.entries[0]
+          logLatestLine.set(`${e.level ?? 'INFO'} ${e.service ?? 'app'} ${e.message ?? ''}`.trim())
+        }
       }
       else if (tile.type === 'issues-tickets') {
         ticketsText.set(`${tile.data.open ?? 42} Open · ${tile.data.closedToday ?? 19} Closed · ${tile.data.newToday ?? 7} New`)
+        if (Array.isArray(tile.data.recent) && tile.data.recent.length > 0) {
+          ticketsRecentLine.set(tile.data.recent.slice(0, 2).map((r: any) => `${r.id} ${r.title}`).join(' · '))
+        }
       }
       else if (tile.type === 'ecosystem-downloads') {
         downloadsText.set(String(tile.data.totalMonthly ?? '19.47M'))
         downloadsSub.set(`${tile.data.packageCount ?? 665} org pkgs · ${tile.data.orgCount ?? 15} orgs`)
+        if (Array.isArray(tile.data.packages) && tile.data.packages.length > 0) {
+          downloadsTopLine.set(tile.data.packages.slice(0, 3).map((p: any) => `${String(p.name ?? '').replace(/^@stacksjs\//, '')} ${p.downloads}`).join(' · '))
+        }
       }
       else if (tile.type === 'uptime-status') {
         uptimeText.set(`${tile.data.uptimePct ?? 99.98}%`)
         uptimeSub.set(`Operational · ${tile.data.avgLatencyMs ?? 34}ms avg`)
+        if (Array.isArray(tile.data.monitors) && tile.data.monitors.length > 0) {
+          uptimeMonitors.set(tile.data.monitors.slice(0, 4).map((m: any) => `● ${m.name} · ${m.latencyMs}ms`))
+        }
       }
       else if (tile.type === 'now-playing') {
         nowTrack.set(String(tile.data.track ?? 'LA Studio Audio'))
         nowSource.set(String(tile.data.source ?? 'Apple Music'))
         nowArtist.set(`${tile.data.artist ?? 'M83'} · ${tile.data.elapsed ?? '2:35'} / ${tile.data.duration ?? '4:03'}`)
+      }
+      else if (tile.type === 'world-clocks' && Array.isArray(tile.data.zones)) {
+        opsClocksLine.set(tile.data.zones.map((z: any) => z.city).join(' · '))
+      }
+      else if (tile.type === 'deploy-feed' && Array.isArray(tile.data.deploys)) {
+        opsDeploys.set(tile.data.deploys.slice(0, 3).map((d: any) => `${d.app} (${d.env}) · ${d.sha ?? ''} · ${d.ago}`))
+      }
+      else if (tile.type === 'tasks-markdown') {
+        opsTasksHeadline.set(`${tile.data.completed ?? 0} / ${tile.data.total ?? 0} sprint priorities complete`)
+        if (Array.isArray(tile.data.items)) {
+          opsTasks.set(tile.data.items.slice(0, 5).map((i: any) => `${i.done ? '✓' : '○'} ${i.text}`))
+        }
+      }
+      else if (tile.type === 'metrics-sparkline') {
+        opsLatencyText.set(`${tile.data.value ?? '34'}${tile.data.unit ?? 'ms'}`)
+        opsLatencySub.set(`${tile.data.label ?? 'Global P95'} · ${tile.data.delta ?? ''}`)
+      }
+      else if (tile.type === 'system-telemetry') {
+        opsTelemetryText.set(`${tile.data.cpuPct ?? 0}% CPU · ${tile.data.memoryPct ?? 0}% RAM`)
+        opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
       }
     }
     syncTopShelf()
@@ -330,8 +416,8 @@ onMount(() => {
     <Text class="font-mono text-[#64D2FF] text-[20px]" :text="rotationActive() ? 'Play/Pause: Auto-Rotate On' : 'Play/Pause: Switch Board'" />
   </View>
 
-  {{-- 5x4 Bento Grid expressed with native flex tracks so tvOS Focus Engine renders exact tile spans --}}
-  <View class="flex-1 flex-col gap-5">
+  {{-- 5x4 Bento Grid for Studio Board --}}
+  <View :if="activeBoard() === 'studio'" class="flex-1 flex-col gap-5">
     {{-- Row 1: Weather (2) + Chris Work (2) + Glenn Work (1) --}}
     <View class="flex-1 flex-row gap-5">
       <Pressable
@@ -426,7 +512,7 @@ onMount(() => {
               <Text class="font-mono font-semibold tabular-nums text-[44px] text-white" :text="analyticsText()" />
               <Text class="font-mono text-[#30D158] text-[18px]" :text="analyticsSub()" />
             </View>
-            <Text class="font-mono text-[17px] text-white/70">github.com 84.2k · stacksjs.com 62.9k · x.com 31.4k</Text>
+            <Text class="font-mono text-[17px] text-white/70" :text="analyticsReferrers()" />
           </Pressable>
         </View>
 
@@ -440,7 +526,7 @@ onMount(() => {
           >
             <Text class="font-semibold text-[#FF9F0A] text-[16px] uppercase">BugHQ</Text>
             <Text class="font-mono font-semibold tabular-nums text-[26px] text-white" :text="ticketsText()" />
-            <Text class="text-[17px] text-white/70">#3145 tvOS Focus Guide · #3144 SQLite WAL tuning</Text>
+            <Text class="text-[17px] text-white/70" :text="ticketsRecentLine()" />
           </Pressable>
 
           <Pressable
@@ -455,7 +541,7 @@ onMount(() => {
               <Text class="font-mono font-semibold tabular-nums text-[40px] text-white" :text="logRateText()" />
               <Text class="font-mono text-[#30D158] text-[18px]" :text="logSub()" />
             </View>
-            <Text class="font-mono text-[16px] text-white/75">INFO edge-router POST /api/tv/pair/confirm 200 14ms</Text>
+            <Text class="font-mono text-[16px] text-white/75" :text="logLatestLine()" />
           </Pressable>
         </View>
       </View>
@@ -473,10 +559,7 @@ onMount(() => {
           <Text class="text-[#30D158] text-[17px]" :text="uptimeSub()" />
         </View>
         <View class="flex-col gap-1.5">
-          <Text class="text-[17px] text-white/85">● stacksjs.com · 26ms</Text>
-          <Text class="text-[17px] text-white/85">● bughq.org · 32ms</Text>
-          <Text class="text-[17px] text-white/85">● statushq.org · 31ms</Text>
-          <Text class="text-[17px] text-white/85">● analyticshq.org · 38ms</Text>
+          <Text :for="m in uptimeMonitors()" class="text-[17px] text-white/85" :text="m" />
         </View>
       </Pressable>
     </View>
@@ -496,7 +579,7 @@ onMount(() => {
           <Text class="font-mono font-semibold tabular-nums text-[42px] text-white" :text="downloadsText()" />
           <Text class="font-mono text-[18px] text-white/75" :text="downloadsSub()" />
         </View>
-        <Text class="font-mono text-[16px] text-white/70">ts-webp 5.43M · ts-cloud 494k · @ts-cloud/core 484k</Text>
+        <Text class="font-mono text-[16px] text-white/70" :text="downloadsTopLine()" />
       </Pressable>
 
       <Pressable
@@ -514,6 +597,65 @@ onMount(() => {
         <Text class="font-semibold text-[28px] text-white" :text="nowTrack()" />
         <Text class="text-[18px] text-white/70" :text="nowArtist()" />
       </Pressable>
+    </View>
+  </View>
+
+  {{-- Engineering Ops 10-foot Bento Grid --}}
+  <View :if="activeBoard() === 'ops'" class="flex-1 flex-col gap-5" testID="tvos-ops-grid">
+    <View class="flex-1 flex-row gap-5">
+      <View class="flex-1 flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" material="glass">
+        <Text class="font-semibold text-[#64D2FF] text-[16px] uppercase">World Clocks</Text>
+        <Text class="font-mono font-semibold tabular-nums text-[48px] text-white" :text="clockText()" />
+        <Text class="text-[18px] text-white/75" :text="opsClocksLine()" />
+      </View>
+      <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[16px] uppercase">Production Deploys</Text>
+        <View class="flex-col gap-2">
+          <Text :for="dep in opsDeploys()" class="font-mono text-[20px] text-white" :text="dep" />
+        </View>
+      </View>
+      <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[#30D158] text-[16px] uppercase">Core Infrastructure</Text>
+        <Text class="font-mono font-semibold tabular-nums text-[38px] text-white" :text="`${uptimeText()} · ${uptimeSub()}`" />
+        <View class="flex-col gap-1.5">
+          <Text :for="m in uptimeMonitors()" class="text-[17px] text-white/85" :text="m" />
+        </View>
+      </View>
+    </View>
+    <View class="flex-1 flex-row gap-5">
+      <View class="flex-1 flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" material="glass">
+        <Text class="font-semibold text-[16px] text-white/60 uppercase">Sprint Priorities</Text>
+        <Text class="font-semibold text-[22px] text-white" :text="opsTasksHeadline()" />
+        <View class="flex-col gap-1.5">
+          <Text :for="task in opsTasks()" class="text-[17px] text-white/80" :text="task" />
+        </View>
+      </View>
+      <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[#64D2FF] text-[16px] uppercase">P95 API Latency</Text>
+        <View class="flex-row items-baseline justify-between">
+          <Text class="font-mono font-semibold tabular-nums text-[52px] text-white" :text="opsLatencyText()" />
+          <Text class="font-mono text-[#30D158] text-[20px]" :text="opsLatencySub()" />
+        </View>
+      </View>
+      <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
+        <Text class="font-semibold text-[#FF9F0A] text-[16px] uppercase">Host Telemetry</Text>
+        <Text class="font-mono font-semibold text-[32px] text-white" :text="opsTelemetryText()" />
+        <Text class="font-mono text-[20px] text-white/75" :text="opsTelemetrySub()" />
+      </View>
+    </View>
+  </View>
+
+  {{-- Dynamic Custom Board Grid --}}
+  <View :if="activeBoard() !== 'studio' && activeBoard() !== 'ops'" class="flex-1 flex-col gap-4" testID="tvos-custom-grid">
+    <Text :if="customTiles().length === 0" class="p-8 text-[22px] text-white/70 bg-white/10 border border-white/20 rounded-3xl">No tiles on this board yet. Add tiles from the Web Layout editor or Settings.</Text>
+    <View class="flex-row flex-wrap gap-5">
+      <View :for="tile in customTiles()" class="flex-col justify-between p-6 min-w-[360px] bg-white/10 border border-white/20 rounded-3xl" material="glass">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[16px] text-white/60 uppercase" :text="tile.title" />
+          <Text class="font-mono text-[#64D2FF] text-[16px]" :text="tile.position" />
+        </View>
+        <Text class="font-mono font-semibold text-[24px] text-white" :text="tile.summary" />
+      </View>
     </View>
   </View>
 

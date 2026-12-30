@@ -89,10 +89,15 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'ai-budget', label: 'Team Budget', config: { monthlyBudgetUsd: 500, warnThresholdPct: 80 } }),
     }), db)
-    await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/boards', {
+    const createdBoard = await (await handleDashboardApiRequest(new Request('http://127.0.0.1:3280/api/boards', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Growth HQ', columns: 4, rows: 3 }),
+    }), db)).json() as { board: { slug: string } }
+    await handleDashboardApiRequest(new Request(`http://127.0.0.1:3280/api/boards/${createdBoard.board.slug}/tiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'metrics-sparkline', title: 'Signups Today', position: 'a1:b1', data: { label: 'Signups', value: '412', delta: '+19%' } }),
     }), db)
 
     const bundle = await compileNativeBundle({
@@ -115,6 +120,14 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       await mainScreen.waitFor(() => mainScreen.texts().some(t => t.includes('1.50M')), 'mobile main hydrates live AI tokens')
       await mainScreen.waitFor(() => mainScreen.texts().some(t => t.includes('Growth HQ')), 'mobile main hydrates dynamic custom boards')
       expect(mainScreen.texts().some(t => t.includes('$500'))).toBe(true)
+      // Switch to custom Growth HQ board -> renders dynamic custom tile cleanly
+      const growthBtn = mainScreen.find(n =>
+        n.type === 'Pressable' && JSON.stringify(n.children ?? []).includes('Growth HQ'),
+      )
+      expect(growthBtn).toBeDefined()
+      mainScreen.press(growthBtn!)
+      await mainScreen.waitFor(() => Boolean(mainScreen.byTestID('mobile-custom-tiles')), 'mobile main renders custom board tiles')
+      expect(mainScreen.texts().some(t => t.includes('Signups Today'))).toBe(true)
       expect(mainScreen.mutationErrors).toEqual([])
       expect(mainScreen.byTestID('mobile-dashboard')).toBeDefined()
 
@@ -198,6 +211,11 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
       })
       await desktopMain.waitFor(() => desktopMain.texts().some(t => t.includes('Connect Claude, Codex, Antigravity')), 'desktop shows graceful unlinked fallback')
       expect(desktopMain.texts().some(t => t.includes('$500'))).toBe(true)
+      const opsBtn = desktopMain.find(n => n.type === 'Button' && String(n.props?.title ?? '').includes('Engineering Ops'))
+      expect(opsBtn).toBeDefined()
+      desktopMain.press(opsBtn!)
+      await desktopMain.waitFor(() => Boolean(desktopMain.byTestID('desktop-ops-grid')), 'desktop switches cleanly to Engineering Ops grid')
+      expect(desktopMain.texts().some(t => t.includes('Production Deploys'))).toBe(true)
       expect(desktopMain.mutationErrors).toEqual([])
 
       const desktopSettings = mountNativeScreen(desktopBundle.code!, 'Settings', {
