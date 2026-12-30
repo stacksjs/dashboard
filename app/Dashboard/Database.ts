@@ -471,8 +471,12 @@ function mapAiAccount(row: Record<string, any>): AiAccountRecord {
   }
 }
 
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
 function slugifyMember(name: string): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const base = slugify(name)
   return base || 'member'
 }
 

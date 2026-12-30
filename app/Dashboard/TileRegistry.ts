@@ -314,11 +314,12 @@ async function fetchNpmDownloadsBatch(pkgNames: string[]): Promise<Array<{ name:
   // Unscoped packages support npm's bulk endpoint (up to 128 packages per single request)
   for (let i = 0; i < unscoped.length; i += 100) {
     const chunk = unscoped.slice(i, i + 100)
-    if (chunk.length === 1) {
-      const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(chunk[0])}`, { timeoutMs: 6000 })
+    const singlePkg = chunk[0]
+    if (chunk.length === 1 && singlePkg) {
+      const res = await safeFetchText(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(singlePkg)}`, { timeoutMs: 6000 })
       if (res.ok) {
         const json = JSON.parse(res.body) as { downloads?: number }
-        counts.set(chunk[0], Number(json.downloads ?? 0))
+        counts.set(singlePkg, Number(json.downloads ?? 0))
       }
       continue
     }

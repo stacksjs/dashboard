@@ -15,6 +15,7 @@ const BLOCKED_HOSTS = [
 export interface SafeFetchOptions {
   method?: string
   headers?: Record<string, string>
+  body?: string
   timeoutMs?: number
   maxBytes?: number
   allowLocalhost?: boolean
@@ -47,6 +48,7 @@ export async function safeFetchText(rawUrl: string, options: SafeFetchOptions = 
     const res = await fetch(url.toString(), {
       method: options.method ?? 'GET',
       headers: options.headers,
+      body: options.body,
       signal: controller.signal,
       redirect: 'follow',
     })

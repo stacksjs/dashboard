@@ -34,7 +34,7 @@ export function parseGridPosition(position: string): ParsedGridPosition {
     throw new Error(`Invalid tile position "${position}". Expected "a1" or "a1:b2".`)
   const parseOne = (cell: string) => {
     const m = CELL_RE.exec(cell.trim())
-    if (!m) throw new Error(`Invalid grid cell "${cell}" in "${position}".`)
+    if (!m || !m[1] || !m[2]) throw new Error(`Invalid grid cell "${cell}" in "${position}".`)
     const row = Number.parseInt(m[2], 10)
     if (row < 1 || row > 99) throw new Error(`Grid row out of range in "${cell}".`)
     return { col: colToNum(m[1]), row }
