@@ -16,6 +16,7 @@ const authI18n = await resolveAuthI18n($props.locale)
 export const ssrLocale = authI18n.locale
 export const ssrAuth = authI18n.messages
 </script>
+
 <script client>
 import type { AuthMessageKey } from '@stacksjs/defaults/functions/auth-i18n'
 import type { RegisterCredentials } from '@stacksjs/defaults/types/dashboard'
@@ -90,6 +91,8 @@ async function handleRegister(credentials: RegisterCredentials): Promise<void> {
   >
     <!-- Forwarded so the page mounting this container can put social
          sign-in inside the card. -->
-    <template #social><slot name="social" /></template>
+    <template #social>
+<slot name="social" />
+</template>
   </Register>
 </template>
