@@ -468,7 +468,7 @@ onMount(() => {
         <Button :if="selectedMember()" :title="editingMember() ? 'Close Edit' : 'Edit Selected'" @click="toggleEditMember()" />
       </View>
       <View class="flex-row flex-wrap gap-2">
-        <Button :for="m in members()" :title="selectedMemberId() === m.id ? `● ${m.name} (${m.accounts.length})` : `${m.name} (${m.accounts.length})`" @click="selectMember(m)" />
+        <Button :for="m in members()" :key="m.id" :title="selectedMemberId() === m.id ? `● ${m.name} (${m.accounts.length})` : `${m.name} (${m.accounts.length})`" @click="selectMember(m)" />
       </View>
       <View :if="editingMember() && selectedMember()" class="flex-row gap-2 items-center p-3 bg-white/5 border border-white/10 rounded-xl">
         <TextInput :value="editMemberName()" @input="editMemberName.set(extractText($event))" placeholder="Display name" testID="desktop-edit-member-name" />
@@ -517,7 +517,7 @@ onMount(() => {
     <View class="flex-col gap-2.5 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
       <Text class="font-semibold text-[12px] text-white/60 uppercase">Connected Accounts</Text>
       <Text :if="filteredAccounts().length === 0" class="text-[12px] text-white/55">No AI accounts linked for this member yet.</Text>
-      <View :for="acct in filteredAccounts()" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
+      <View :for="acct in filteredAccounts()" :key="acct.id" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
         <View class="flex-col gap-0.5">
           <Text class="font-semibold text-[13px] text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()} (${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'})`" />
           <Text class="font-mono text-[11px] text-white/60" :text="`Status: ${acct.lastSyncStatus}${acct.secretHint ? ` · Key ${acct.secretHint}` : ''}${acct.lastError ? ` · ${acct.lastError}` : ''}`" />
@@ -560,7 +560,7 @@ onMount(() => {
         <Button title="Encrypt & Save" @click="saveIntegration()" />
       </View>
       <Text :if="integrations().length === 0" class="text-[12px] text-white/55">No encrypted tile integrations saved yet (GitHub, Calendar ICS, Slack/Discord Digest, Webhook).</Text>
-      <View :for="item in integrations()" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
+      <View :for="item in integrations()" :key="item.id" class="flex-row items-center justify-between p-3 bg-white/5 border border-white/10 rounded-xl">
         <View class="flex-col gap-0.5">
           <Text class="font-semibold text-[13px] text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
           <Text class="font-mono text-[11px] text-white/60" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
@@ -581,7 +581,7 @@ onMount(() => {
         <TextInput :value="newBoardRows()" @input="newBoardRows.set(extractText($event))" placeholder="Rows (4)" />
         <Button title="Create Board" @click="createBoard()" />
       </View>
-      <View :for="b in boards()" class="flex-row items-center justify-between p-2.5 bg-white/5 border border-white/10 rounded-xl">
+      <View :for="b in boards()" :key="b.slug" class="flex-row items-center justify-between p-2.5 bg-white/5 border border-white/10 rounded-xl">
         <Text class="font-semibold text-[13px] text-white" :text="`${b.name} (${b.columns}x${b.rows})`" />
         <Button :if="!b.isDefault" title="Delete" @click="removeBoard(b.slug)" />
       </View>

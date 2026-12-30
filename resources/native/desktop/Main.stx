@@ -460,7 +460,7 @@ onMount(() => {
       <Text class="font-mono text-[12px] text-white/60" :text="statusText()" />
     </View>
     <View class="flex-row gap-2 items-center">
-      <Button :for="b in boards()" :title="activeBoard() === b.slug ? `● ${b.name}` : b.name" @click="loadBoard(b.slug)" />
+      <Button :for="b in boards()" :key="b.slug" :title="activeBoard() === b.slug ? `● ${b.name}` : b.name" @click="loadBoard(b.slug)" />
       <Button title="AI Ranks" @click="leaderboardModalOpen.set(!leaderboardModalOpen())" />
       <Button title="Settings" @click="openSettings()" />
       <Button title="Refresh" @click="loadBoard(activeBoard())" />
@@ -562,7 +562,7 @@ onMount(() => {
           <Text class="text-[#30D158] text-[12px]" :text="uptimeSub()" />
         </View>
         <View class="flex-col gap-1">
-          <Text :for="m in uptimeMonitors()" class="text-[12px] text-white/85" :text="m" />
+          <Text :for="m in uptimeMonitors()" :key="m" class="text-[12px] text-white/85" :text="m" />
         </View>
       </View>
     </View>
@@ -600,14 +600,14 @@ onMount(() => {
       <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
         <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Production Deploys</Text>
         <View class="flex-col gap-1.5">
-          <Text :for="dep in opsDeploys()" class="font-mono text-[13px] text-white" :text="dep" />
+          <Text :for="dep in opsDeploys()" :key="dep" class="font-mono text-[13px] text-white" :text="dep" />
         </View>
       </View>
       <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
         <Text class="font-semibold text-[#30D158] text-[11px] uppercase">Core Infrastructure</Text>
         <Text class="font-mono font-semibold tabular-nums text-[28px] text-white" :text="`${uptimeText()} · ${uptimeSub()}`" />
         <View class="flex-col gap-1">
-          <Text :for="m in uptimeMonitors()" class="text-[12px] text-white/85" :text="m" />
+          <Text :for="m in uptimeMonitors()" :key="m" class="text-[12px] text-white/85" :text="m" />
         </View>
       </View>
     </View>
@@ -616,7 +616,7 @@ onMount(() => {
         <Text class="font-semibold text-[11px] text-white/60 uppercase">Sprint Priorities</Text>
         <Text class="font-semibold text-[15px] text-white" :text="opsTasksHeadline()" />
         <View class="flex-col gap-1">
-          <Text :for="task in opsTasks()" class="text-[12px] text-white/80" :text="task" />
+          <Text :for="task in opsTasks()" :key="task" class="text-[12px] text-white/80" :text="task" />
         </View>
       </View>
       <View class="flex-col justify-between p-4 bg-white/10 border border-white/20 rounded-2xl" style="flex: 2;" material="glass">
@@ -638,7 +638,7 @@ onMount(() => {
   <View :if="activeBoard() !== 'studio' && activeBoard() !== 'ops'" class="flex-1 flex-col gap-3" testID="desktop-custom-grid">
     <Text :if="customTiles().length === 0" class="p-6 text-[14px] text-white/65 bg-white/10 border border-white/20 rounded-2xl">No tiles on this board yet. Add tiles from the Web Layout editor or Settings.</Text>
     <View class="flex-row flex-wrap gap-4">
-      <View :for="tile in customTiles()" class="flex-col justify-between p-4 min-w-[260px] bg-white/10 border border-white/20 rounded-2xl" material="glass">
+      <View :for="tile in customTiles()" :key="tile.id" class="flex-col justify-between p-4 min-w-[260px] bg-white/10 border border-white/20 rounded-2xl" material="glass">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-[11px] text-white/60 uppercase" :text="tile.title" />
           <Text class="font-mono text-[#64D2FF] text-[11px]" :text="tile.position" />
@@ -685,14 +685,14 @@ onMount(() => {
       </View>
 
       <View :if="aiTopModels().length > 0" class="flex-row flex-wrap gap-2">
-        <View :for="tm in aiTopModels()" class="flex-row gap-2 items-center px-3 py-1.5 bg-white/10 border border-white/15 rounded-xl">
+        <View :for="tm in aiTopModels()" :key="tm.model" class="flex-row gap-2 items-center px-3 py-1.5 bg-white/10 border border-white/15 rounded-xl">
           <Text class="font-mono font-semibold text-[#64D2FF] text-[12px]" :text="tm.model" />
           <Text class="font-mono text-[11px] text-white/75" :text="`${tm.tokens} (${tm.share}%)`" />
         </View>
       </View>
 
       <View :if="aiDailyTrend().length > 0" class="flex-row gap-2 items-center justify-between px-3 py-2 bg-white/5 border border-white/10 rounded-xl">
-        <View :for="day in aiDailyTrend()" class="flex-1 flex-col items-center">
+        <View :for="day in aiDailyTrend()" :key="day.label" class="flex-1 flex-col items-center">
           <Text class="font-mono text-[11px] text-white" :text="day.tokens" />
           <Text class="font-mono text-[10px] text-white/55" :text="day.label" />
         </View>
@@ -704,24 +704,24 @@ onMount(() => {
           <Button title="Close Detail" @click="selectedMemberDetail.set(null)" />
         </View>
         <View :if="detailModels().length > 0" class="flex-row flex-wrap gap-2">
-          <View :for="tm in detailModels()" class="flex-row gap-2 items-center px-2.5 py-1 bg-white/10 rounded-xl">
+          <View :for="tm in detailModels()" :key="tm.model" class="flex-row gap-2 items-center px-2.5 py-1 bg-white/10 rounded-xl">
             <Text class="font-mono text-[#64D2FF] text-[11px]" :text="tm.model" />
             <Text class="font-mono text-[11px] text-white/75" :text="`${tm.tokens} (${tm.share}%)`" />
           </View>
         </View>
         <View :if="detailTrend().length > 0" class="flex-row gap-2 items-center justify-between px-3 py-1.5 bg-white/5 rounded-xl">
-          <View :for="day in detailTrend()" class="flex-1 flex-col items-center">
+          <View :for="day in detailTrend()" :key="day.label" class="flex-1 flex-col items-center">
             <Text class="font-mono text-[11px] text-white" :text="day.tokens" />
             <Text class="font-mono text-[10px] text-white/55" :text="day.label" />
           </View>
         </View>
         <View :if="detailAccounts().length > 0" class="flex-row flex-wrap gap-2">
-          <Text :for="acct in detailAccounts()" class="px-2.5 py-1 font-mono text-[#30D158] text-[11px] bg-white/5 rounded-xl" :text="`${acct.label} (${acct.provider.toUpperCase()} · ${acct.lastSyncStatus})`" />
+          <Text :for="acct in detailAccounts()" :key="acct.id" class="px-2.5 py-1 font-mono text-[#30D158] text-[11px] bg-white/5 rounded-xl" :text="`${acct.label} (${acct.provider.toUpperCase()} · ${acct.lastSyncStatus})`" />
         </View>
       </View>
 
       <View class="flex-col gap-2">
-        <Pressable :for="m in aiMembers()" class="flex-row items-center justify-between px-4 py-3 bg-white/10 border border-white/15 rounded-2xl" testID="desktop-lb-member" @click="openMemberDetail(m.id)">
+        <Pressable :for="m in aiMembers()" :key="m.id" class="flex-row items-center justify-between px-4 py-3 bg-white/10 border border-white/15 rounded-2xl" testID="desktop-lb-member" @click="openMemberDetail(m.id)">
           <View class="flex-row gap-3 items-center">
             <Text class="font-bold font-mono text-[#FFD60A] text-[14px]" :text="`#${m.rank}`" />
             <View class="flex-col">

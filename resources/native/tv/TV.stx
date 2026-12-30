@@ -559,7 +559,7 @@ onMount(() => {
           <Text class="text-[#30D158] text-[17px]" :text="uptimeSub()" />
         </View>
         <View class="flex-col gap-1.5">
-          <Text :for="m in uptimeMonitors()" class="text-[17px] text-white/85" :text="m" />
+          <Text :for="m in uptimeMonitors()" :key="m" class="text-[17px] text-white/85" :text="m" />
         </View>
       </Pressable>
     </View>
@@ -611,14 +611,14 @@ onMount(() => {
       <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
         <Text class="font-semibold text-[#30D158] text-[16px] uppercase">Production Deploys</Text>
         <View class="flex-col gap-2">
-          <Text :for="dep in opsDeploys()" class="font-mono text-[20px] text-white" :text="dep" />
+          <Text :for="dep in opsDeploys()" :key="dep" class="font-mono text-[20px] text-white" :text="dep" />
         </View>
       </View>
       <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
         <Text class="font-semibold text-[#30D158] text-[16px] uppercase">Core Infrastructure</Text>
         <Text class="font-mono font-semibold tabular-nums text-[38px] text-white" :text="`${uptimeText()} · ${uptimeSub()}`" />
         <View class="flex-col gap-1.5">
-          <Text :for="m in uptimeMonitors()" class="text-[17px] text-white/85" :text="m" />
+          <Text :for="m in uptimeMonitors()" :key="m" class="text-[17px] text-white/85" :text="m" />
         </View>
       </View>
     </View>
@@ -627,7 +627,7 @@ onMount(() => {
         <Text class="font-semibold text-[16px] text-white/60 uppercase">Sprint Priorities</Text>
         <Text class="font-semibold text-[22px] text-white" :text="opsTasksHeadline()" />
         <View class="flex-col gap-1.5">
-          <Text :for="task in opsTasks()" class="text-[17px] text-white/80" :text="task" />
+          <Text :for="task in opsTasks()" :key="task" class="text-[17px] text-white/80" :text="task" />
         </View>
       </View>
       <View class="flex-col justify-between p-6 bg-white/10 border border-white/20 rounded-3xl" style="flex: 2;" material="glass">
@@ -649,7 +649,7 @@ onMount(() => {
   <View :if="activeBoard() !== 'studio' && activeBoard() !== 'ops'" class="flex-1 flex-col gap-4" testID="tvos-custom-grid">
     <Text :if="customTiles().length === 0" class="p-8 text-[22px] text-white/70 bg-white/10 border border-white/20 rounded-3xl">No tiles on this board yet. Add tiles from the Web Layout editor or Settings.</Text>
     <View class="flex-row flex-wrap gap-5">
-      <View :for="tile in customTiles()" class="flex-col justify-between p-6 min-w-[360px] bg-white/10 border border-white/20 rounded-3xl" material="glass">
+      <View :for="tile in customTiles()" :key="tile.id" class="flex-col justify-between p-6 min-w-[360px] bg-white/10 border border-white/20 rounded-3xl" material="glass">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-[16px] text-white/60 uppercase" :text="tile.title" />
           <Text class="font-mono text-[#64D2FF] text-[16px]" :text="tile.position" />
@@ -683,13 +683,13 @@ onMount(() => {
         </View>
         <Text :if="!aiHasAccounts()" class="text-[22px] text-white/75">Open Settings on Web, Mac, or iPhone to link Claude, Codex, Antigravity, OpenRouter, or Cursor accounts.</Text>
         <View :if="aiTopModels().length > 0" class="flex-row flex-wrap gap-3">
-          <View :for="tm in aiTopModels()" class="flex-row gap-2 items-center px-4 py-2 bg-white/10 border border-white/15 rounded-2xl">
+          <View :for="tm in aiTopModels()" :key="tm.model" class="flex-row gap-2 items-center px-4 py-2 bg-white/10 border border-white/15 rounded-2xl">
             <Text class="font-mono font-semibold text-[#64D2FF] text-[18px]" :text="tm.model" />
             <Text class="font-mono text-[17px] text-white/80" :text="`${tm.tokens} (${tm.share}%)`" />
           </View>
         </View>
         <View class="flex-col gap-3">
-          <View :for="m in aiMembers()" class="flex-row items-center justify-between px-6 py-4 bg-white/10 border border-white/15 rounded-2xl">
+          <View :for="m in aiMembers()" :key="m.name" class="flex-row items-center justify-between px-6 py-4 bg-white/10 border border-white/15 rounded-2xl">
             <View class="flex-row gap-4 items-center">
               <Text class="font-bold font-mono text-[#FFD60A] text-[26px]" :text="`#${m.rank}`" />
               <View class="flex-col">

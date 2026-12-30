@@ -471,6 +471,7 @@ onMount(() => {
         <View class="flex-row flex-wrap gap-2">
           <Pressable
             :for="m in members()"
+            :key="m.id"
             :class="selectedMemberId() === m.id ? 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-[#0A84FF]' : 'min-h-[44px] px-4 items-center justify-center rounded-xl bg-black/5 dark:bg-white/10'"
             @click="selectMember(m)"
           >
@@ -551,7 +552,7 @@ onMount(() => {
       <View class="flex-col gap-2.5 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
         <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Connected Accounts</Text>
         <Text :if="memberAccounts().length === 0" class="text-[13px] text-slate-500 dark:text-white/60">No AI accounts connected for this member yet.</Text>
-        <View :for="acct in memberAccounts()" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <View :for="acct in memberAccounts()" :key="acct.id" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
           <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${acct.label} · ${acct.provider.toUpperCase()}`" />
           <Text class="font-mono text-[12px] text-slate-600 dark:text-white/65" :text="`${acct.connectionMode === 'local_cli' ? 'Local CLI' : 'Cloud API'} · ${acct.lastSyncStatus}${acct.secretHint ? ` · ${acct.secretHint}` : ''}`" />
           <Text :if="acct.lastError" class="text-[#FF453A] text-[12px]" :text="acct.lastError" />
@@ -618,7 +619,7 @@ onMount(() => {
         </Pressable>
 
         <Text :if="integrations().length === 0" class="text-[13px] text-slate-500 dark:text-white/60">No encrypted tile integrations configured yet.</Text>
-        <View :for="item in integrations()" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <View :for="item in integrations()" :key="item.id" class="flex-col gap-2 p-3 bg-black/5 dark:bg-white/10 rounded-2xl">
           <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${item.label} · ${item.provider.toUpperCase()}`" />
           <Text class="font-mono text-[12px] text-slate-600 dark:text-white/65" :text="`${item.secretHint ? `Secret ${item.secretHint}` : 'Configured'}${item.lastError ? ` · ${item.lastError}` : ''}`" />
           <View class="flex-row gap-2">
@@ -639,7 +640,7 @@ onMount(() => {
         <Pressable class="items-center justify-center px-4 min-h-[44px] bg-[#30D158] rounded-xl" @click="createBoard()">
           <Text class="font-semibold text-[14px] text-black">Create Wallboard</Text>
         </Pressable>
-        <View :for="b in boards()" class="flex-row items-center justify-between px-3 py-2 bg-black/5 dark:bg-white/10 rounded-2xl">
+        <View :for="b in boards()" :key="b.slug" class="flex-row items-center justify-between px-3 py-2 bg-black/5 dark:bg-white/10 rounded-2xl">
           <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="`${b.name} (${b.columns}x${b.rows})`" />
           <Pressable :if="!b.isDefault" class="items-center justify-center px-3 min-h-[36px] bg-[#FF453A]/20 rounded-xl" @click="removeBoard(b.slug)">
             <Text class="font-semibold text-[#FF453A] text-[12px]">Delete</Text>
