@@ -88,7 +88,7 @@ export default function registerBuildTvosCommand(buddy?: { command?: (...args: a
     .command('build:tvos', 'Compile native Apple TV (tvOS) STX screen bundle and manifest')
     .action(async () => {
       const res = await buildTvosBundle()
-      console.log(`Built tvOS bundle (${res.screens.join(', ')}) — ${(res.bytes / 1024).toFixed(1)} KB → ${res.bundlePath}`)
+      console.log(`Built tvOS bundle (${res.screens.join(', ')}) - ${(res.bytes / 1024).toFixed(1)} KB -> ${res.bundlePath}`)
     })
 }
 
@@ -96,7 +96,7 @@ if (import.meta.main) {
   const watchMode = process.argv.includes('--watch')
   try {
     const res = await buildTvosBundle()
-    console.log(`Built tvOS bundle (${res.screens.join(', ')}) — ${(res.bytes / 1024).toFixed(1)} KB → ${res.bundlePath}`)
+    console.log(`Built tvOS bundle (${res.screens.join(', ')}) - ${(res.bytes / 1024).toFixed(1)} KB -> ${res.bundlePath}`)
 
     if (watchMode) {
       const tvDir = resolve(process.cwd(), mobileConfig.tvos?.nativeScreensDir || 'resources/native/tv')

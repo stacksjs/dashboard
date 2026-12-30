@@ -25,7 +25,7 @@ const initialTileMeta = tiles.map(t => ({
   refreshIntervalSeconds: t.refreshIntervalSeconds,
   settings: t.settings ?? {},
 }))
-const pageTitle = `${board?.name ?? 'Stacks Dashboard'} — Stacks Dashboard`
+const pageTitle = `${board?.name ?? 'Stacks Dashboard'} - Stacks Dashboard`
 </script>
 
 <script client>
@@ -127,7 +127,7 @@ async function saveTileChanges(): Promise<void> {
     }),
   })
   const data = await res.json() as { ok?: boolean; error?: string }
-  setEditorFeedback(data.ok ? 'Tile updated — reloading board.' : (data.error || 'Could not update tile.'), !data.ok)
+  setEditorFeedback(data.ok ? 'Tile updated - reloading board.' : (data.error || 'Could not update tile.'), !data.ok)
   if (data.ok) navigate(`/?board=${encodeURIComponent(currentSlug())}`)
 }
 
@@ -154,7 +154,7 @@ async function addTile(): Promise<void> {
     return
   }
   newTileTitle.set('')
-  setEditorFeedback('Tile added — reloading board.')
+  setEditorFeedback('Tile added - reloading board.')
   navigate(`/?board=${encodeURIComponent(currentSlug())}`)
 }
 
@@ -162,7 +162,7 @@ async function removeSelectedTile(): Promise<void> {
   setEditorFeedback('')
   const res = await dashboardApiFetch(`/api/tiles/${editTileId()}`, { method: 'DELETE' })
   const data = await res.json() as { ok?: boolean; error?: string }
-  setEditorFeedback(data.ok ? 'Tile removed — reloading board.' : (data.error || 'Could not remove tile.'), !data.ok)
+  setEditorFeedback(data.ok ? 'Tile removed - reloading board.' : (data.error || 'Could not remove tile.'), !data.ok)
   if (data.ok) navigate(`/?board=${encodeURIComponent(currentSlug())}`)
 }
 
@@ -371,7 +371,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           <input x-model.number="editTileRefresh" type="number" min="15" max="86400" aria-label="Refresh seconds" placeholder="60s" class="px-2.5 py-2 w-24 font-mono text-center text-sm text-white bg-black/40 border border-white/15 rounded-xl" />
         </div>
         <label class="flex flex-col gap-1 text-[10px] text-white/55">
-          <span>Tile Settings (JSON — city/coords, githubUser, repo, urls)</span>
+          <span>Tile Settings (JSON: city/coords, githubUser, repo, urls)</span>
           <textarea x-model="editTileSettingsJson" rows="4" class="px-3 py-2 font-mono text-[11px] text-white bg-black/40 border border-white/15 rounded-xl"></textarea>
         </label>
         <div class="flex gap-2">

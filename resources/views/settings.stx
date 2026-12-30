@@ -6,7 +6,7 @@ const db = openDashboardDb()
 seedDashboardDatabase(db)
 const boards = listBoards(db)
 const definitions = listTileDefinitions()
-const pageTitle = 'Settings & AI Accounts — Stacks Dashboard'
+const pageTitle = 'Settings & AI Accounts - Stacks Dashboard'
 </script>
 
 <script client>
@@ -524,7 +524,7 @@ async function rotateAccountToken(accountId: number): Promise<void> {
     const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
     if (data.ok && data.syncCommand) {
       generatedSyncCmd.set(data.syncCommand)
-      setStatus('Fresh local CLI ingest token generated — copy the command below now (shown once).')
+      setStatus('Fresh local CLI ingest token generated. Copy the command below now (shown once).')
     }
     else {
       setStatus(data.error || 'Could not rotate token.', true)
@@ -862,7 +862,7 @@ onMount(() => {
             <button type="button" @click="copySyncCommand()" class="px-3 py-1 font-semibold text-black text-xs bg-[#30D158] hover:bg-[#30D158]/90 rounded-full">Copy Command</button>
           </div>
           <pre class="overflow-x-auto p-3 break-all font-mono text-[11px] text-white whitespace-pre-wrap bg-black/55 border border-white/10 rounded-xl" :text="generatedSyncCmd()"></pre>
-          <span class="text-[11px] text-white/65">Saves your token locally (<code class="font-mono text-white/90">0600</code>) and syncs aggregate counts only — prompt text is never read. Run <code class="font-mono text-white/90">bun run ai:sync:install</code> (macOS LaunchAgent) or <code class="font-mono text-white/90">bun run ai:sync:watch</code> to keep every provider updating automatically.</span>
+          <span class="text-[11px] text-white/65">Saves your token locally (<code class="font-mono text-white/90">0600</code>) and syncs aggregate counts only; prompt text is never read. Run <code class="font-mono text-white/90">bun run ai:sync:install</code> (macOS LaunchAgent) or <code class="font-mono text-white/90">bun run ai:sync:watch</code> to keep every provider updating automatically.</span>
         </div>
 
         {{-- Connected Accounts List for Selected Member --}}

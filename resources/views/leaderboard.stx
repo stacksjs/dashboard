@@ -433,7 +433,7 @@ onMount(() => {
       <section :if="!leaderboard().hasConnectedAccounts" class="flex flex-col gap-4 items-center justify-center p-10 text-center rounded-3xl dash-tile">
         <h2 class="font-semibold text-white text-xl">Connect your team's AI accounts</h2>
         <p class="max-w-lg text-sm text-white/65">
-          Link Anthropic / Claude, OpenAI / Codex / ChatGPT, or Google / Antigravity / Gemini via Cloud Admin API keys or local CLI push sync. Only aggregate token and session counts are collected — prompts are never read.
+          Link Claude, Codex / ChatGPT, Antigravity / Gemini, OpenRouter, or Cursor IDE via Cloud Admin API keys or local CLI push sync. Only aggregate token and session counts are collected; prompts are never read.
         </p>
         <a href="/settings" class="px-5 py-2.5 font-semibold text-black text-sm bg-white hover:bg-white/90 rounded-full transition">Open AI Account Settings →</a>
       </section>

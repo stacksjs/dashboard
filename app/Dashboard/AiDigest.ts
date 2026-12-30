@@ -92,11 +92,11 @@ export function detectDigestTarget(url: string, explicit?: DigestTarget): Digest
 
 export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: DigestTarget): Record<string, unknown> {
   const windowLabel = leaderboard.activeWindow
-  const headline = `Stacks Team AI Leaderboard (${windowLabel}) — ${leaderboard.totalTokens} tokens · ${leaderboard.totalCost}`
+  const headline = `Stacks Team AI Leaderboard (${windowLabel}) - ${leaderboard.totalTokens} tokens · ${leaderboard.totalCost}`
   const topLines = leaderboard.members.slice(0, 5).map((m) => {
     const streak = m.streakDays > 0 ? ` · ${m.streakDays}d streak` : ''
     const model = m.topModel ? ` · ${m.topModel}` : ''
-    return `#${m.rank} ${m.name} — ${m.tokens} (${m.cost})${streak}${model}`
+    return `#${m.rank} ${m.name} - ${m.tokens} (${m.cost})${streak}${model}`
   })
   const providerLine = leaderboard.providers
     .map(p => `${p.name}: ${p.tokens} (${p.share}%)`)
@@ -145,7 +145,7 @@ export function buildDigestPayload(leaderboard: AiLeaderboardPayload, target: Di
             { name: 'Estimated Spend', value: leaderboard.totalCost, inline: true },
             { name: 'Connected Accounts', value: String(leaderboard.connectedAccountsCount), inline: true },
             ...(budgetLine ? [{ name: 'Monthly Budget', value: budgetLine, inline: false }] : []),
-            { name: 'Provider Mix', value: providerLine || '—', inline: false },
+            { name: 'Provider Mix', value: providerLine || '-', inline: false },
           ],
           timestamp: leaderboard.updatedAt,
         },
