@@ -103,6 +103,16 @@ describe('AI Leaderboard Export, Member Drill-Down & Slack/Discord Digest', () =
     }), db)
     expect(badSave.status).toBe(422)
 
+    // Calling POST /api/ai-leaderboard/digest before configuring a webhook returns 400 cleanly
+    const noHookRes = await handleDashboardApiRequest(new Request('http://localhost/api/ai-leaderboard/digest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ window: '24h' }),
+    }), db)
+    expect(noHookRes.status).toBe(400)
+    const noHookBody = await noHookRes.json() as { ok: boolean; error?: string }
+    expect(noHookBody.ok).toBe(false)
+
     // Deliver digest using encrypted stored Slack webhook URL
     saveIntegration(db, 'digest-webhook', 'Team Slack Digest', {}, 'https://hooks.slack.com/services/T000/B000/SECRET')
     const delivered: Array<{ url: string; body: string }> = []

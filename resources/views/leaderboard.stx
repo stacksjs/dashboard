@@ -4,7 +4,7 @@ import { buildAiLeaderboard, openDashboardDb, seedDashboardDatabase } from '~/ap
 const db = openDashboardDb()
 seedDashboardDatabase(db)
 const initialBoard = buildAiLeaderboard(db, { window: '24h' })
-const pageTitle = 'Team AI Leaderboard — Stacks Dashboard'
+const pageTitle = 'Team AI Leaderboard - Stacks Dashboard'
 </script>
 
 <script client>
@@ -158,8 +158,10 @@ interface MemberDetailState {
 }
 
 const syncing = state(false)
+const sendingDigest = state(false)
 const streamState = state('Live SSE')
 const notice = state('')
+const noticeError = state(false)
 const selectedDetail = state<MemberDetailState | null>(null)
 const loadingDetail = state(false)
 
@@ -189,22 +191,53 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Prom
 async function syncAllNow(): Promise<void> {
   syncing.set(true)
   notice.set('')
+  noticeError.set(false)
   try {
     const res = await dashboardApiFetch('/api/ai-leaderboard/sync', { method: 'POST' })
     const data = await res.json() as { ok?: boolean; synced?: number; failed?: number; error?: string }
     if (res.ok) {
-      notice.set(`Synced ${data.synced ?? 0} cloud account(s)${data.failed ? ` (${data.failed} failed)` : ''}.`)
+      notice.set(`Synced ${data.synced ?? 0} account(s)${data.failed ? ` (${data.failed} failed)` : ''}.`)
       await loadLeaderboard(activeWindow())
     }
     else {
+      noticeError.set(true)
       notice.set(data.error || 'Sync failed.')
     }
   }
   catch {
+    noticeError.set(true)
     notice.set('Could not reach Dashboard API.')
   }
   finally {
     syncing.set(false)
+  }
+}
+
+async function sendDigestNow(): Promise<void> {
+  sendingDigest.set(true)
+  notice.set('')
+  noticeError.set(false)
+  try {
+    const res = await dashboardApiFetch('/api/ai-leaderboard/digest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ window: activeWindow() }),
+    })
+    const data = await res.json().catch(() => ({})) as { ok?: boolean; target?: string; message?: string; error?: string }
+    if (res.ok && data.ok) {
+      notice.set(data.message || `Sent ${activeWindow()} AI leaderboard digest (${data.target ?? 'webhook'}).`)
+    }
+    else {
+      noticeError.set(true)
+      notice.set(data.error || data.message || 'Configure a Slack/Discord Digest Webhook in Settings first.')
+    }
+  }
+  catch {
+    noticeError.set(true)
+    notice.set('Could not reach Dashboard API.')
+  }
+  finally {
+    sendingDigest.set(false)
   }
 }
 
@@ -273,7 +306,10 @@ onMount(() => {
         <button type="button" @click="loadLeaderboard('7d')" :class="activeWindow() === '7d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">7d</button>
         <button type="button" @click="loadLeaderboard('30d')" :class="activeWindow() === '30d' ? 'px-3 py-1 rounded-full text-xs font-semibold bg-white text-black' : 'px-3 py-1 rounded-full text-xs font-medium bg-white/10 text-white/80 hover:bg-white/20'">30d</button>
         <button type="button" @click="syncAllNow()" :disabled="syncing()" class="px-3 py-1 font-medium text-white text-xs bg-[#0A84FF]/85 hover:bg-[#0A84FF] rounded-full transition">
-          <span :text="syncing() ? 'Syncing...' : 'Sync Cloud APIs'"></span>
+          <span :text="syncing() ? 'Syncing...' : 'Sync Now'"></span>
+        </button>
+        <button type="button" @click="sendDigestNow()" :disabled="sendingDigest()" class="px-3 py-1 font-medium text-white/90 text-xs bg-[#BF5AF2]/75 hover:bg-[#BF5AF2] rounded-full transition">
+          <span :text="sendingDigest() ? 'Sending...' : 'Send Digest'"></span>
         </button>
         <a :href="`/api/ai-leaderboard/export?format=csv&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">Export CSV</a>
         <a :href="`/api/ai-leaderboard/export?format=json&window=${activeWindow()}`" download class="px-3 py-1 font-medium text-white/85 text-xs bg-white/10 hover:bg-white/20 rounded-full transition">JSON</a>
@@ -282,7 +318,7 @@ onMount(() => {
     </header>
 
     <div class="flex flex-col gap-5 mx-auto p-6 max-w-6xl">
-      <p :if="notice()" class="px-4 py-2 text-[#30D158] text-xs rounded-2xl apple-glass-pill" :text="notice()"></p>
+      <p :if="notice()" :class="noticeError() ? 'px-4 py-2 text-[#FF453A] text-xs rounded-2xl apple-glass-pill' : 'px-4 py-2 text-[#30D158] text-xs rounded-2xl apple-glass-pill'" :text="notice()"></p>
 
       <section class="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <div class="flex flex-col gap-1 p-5 rounded-3xl dash-tile">

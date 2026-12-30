@@ -1,6 +1,7 @@
 {{-- Main.stx: Native macOS AppKit Stacks HQ · LA Wallboard with live Team AI Leaderboard & Settings parity. --}}
 <script client>
 interface DesktopLeaderboardMember {
+  id: number
   rank: number
   name: string
   githubHandle: string
@@ -16,6 +17,14 @@ interface DesktopLeaderboardMember {
   tokens30d: string
   cost30d: string
   model: string
+}
+
+interface DesktopMemberDetail {
+  window: '24h' | '7d' | '30d'
+  member: DesktopLeaderboardMember
+  accounts: Array<{ id: number; provider: string; label: string; lastSyncStatus: string }>
+  dailyTrend: DesktopTrendDay[]
+  modelBreakdown: DesktopModelRow[]
 }
 
 interface DesktopModelRow {
@@ -67,6 +76,17 @@ const fullscreen = state(false)
 const leaderboardModalOpen = state(false)
 const leaderboardWindow = state<'24h' | '7d' | '30d'>('24h')
 const syncingAi = state(false)
+const sendingDigest = state(false)
+const modalNotice = state('')
+const selectedMemberDetail = state<DesktopMemberDetail | null>(null)
+const detailHeadline = derived(() => {
+  const d = selectedMemberDetail()
+  if (!d) return ''
+  return `#${d.member.rank} ${d.member.name} (${d.member.role}) - 24h ${d.member.tokens24h} (${d.member.cost24h}) · 7d ${d.member.tokens7d} · 30d ${d.member.tokens30d}`
+})
+const detailModels = derived(() => (selectedMemberDetail()?.modelBreakdown ?? []).slice(0, 4))
+const detailTrend = derived(() => (selectedMemberDetail()?.dailyTrend ?? []).slice(-7))
+const detailAccounts = derived(() => selectedMemberDetail()?.accounts ?? [])
 
 const clockText = state('--:--:--')
 const tempText = state('73°')
@@ -180,15 +200,54 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = leaderboardWindow()):
 
 async function syncAiAccountsNow(): Promise<void> {
   syncingAi.set(true)
+  modalNotice.set('')
   try {
-    await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
+    const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
+    const data = await res.json().catch(() => ({})) as { synced?: number }
     await loadLeaderboard(leaderboardWindow())
     statusText.set(`AI Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+    modalNotice.set(`Synced ${data.synced ?? 0} account(s).`)
   }
-  catch {}
+  catch {
+    modalNotice.set('Could not sync AI accounts.')
+  }
   finally {
     syncingAi.set(false)
   }
+}
+
+async function sendDigestNow(): Promise<void> {
+  sendingDigest.set(true)
+  modalNotice.set('')
+  try {
+    const res = await fetch('/api/ai-leaderboard/digest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ window: leaderboardWindow() }),
+    })
+    const data = await res.json().catch(() => ({})) as { ok?: boolean; target?: string; message?: string; error?: string }
+    if (res.ok && data.ok) {
+      modalNotice.set(data.message || `Sent ${leaderboardWindow()} digest (${data.target ?? 'webhook'}).`)
+    }
+    else {
+      modalNotice.set(data.error || data.message || 'Configure a Digest Webhook in Settings first.')
+    }
+  }
+  catch {
+    modalNotice.set('Could not send digest.')
+  }
+  finally {
+    sendingDigest.set(false)
+  }
+}
+
+async function openMemberDetail(memberId: number): Promise<void> {
+  try {
+    const res = await fetch(`/api/ai-leaderboard/members/${memberId}?window=${leaderboardWindow()}`, { cache: 'no-store' })
+    if (!res.ok) return
+    selectedMemberDetail.set(await res.json() as DesktopMemberDetail)
+  }
+  catch {}
 }
 
 async function loadBoard(slug: string): Promise<void> {
@@ -466,10 +525,13 @@ onMount(() => {
           <Button title="7d" @click="loadLeaderboard('7d')" />
           <Button title="30d" @click="loadLeaderboard('30d')" />
           <Button :title="syncingAi() ? 'Syncing...' : 'Sync'" @click="syncAiAccountsNow()" />
+          <Button :title="sendingDigest() ? 'Sending...' : 'Digest'" @click="sendDigestNow()" />
           <Button title="Connect Accounts" @click="leaderboardModalOpen.set(false); openSettings()" />
-          <Button title="Close" @click="leaderboardModalOpen.set(false)" />
+          <Button title="Close" @click="selectedMemberDetail.set(null); leaderboardModalOpen.set(false)" />
         </View>
       </View>
+
+      <Text :if="modalNotice()" class="font-mono text-[#30D158] text-[12px]" :text="modalNotice()" />
 
       <View :if="!aiHasAccounts()" class="flex-col gap-2 p-4 bg-white/5 border border-white/15 rounded-2xl">
         <Text class="font-semibold text-[14px] text-white">No AI accounts connected yet</Text>
@@ -495,8 +557,30 @@ onMount(() => {
         </View>
       </View>
 
+      <View :if="selectedMemberDetail()" class="flex-col gap-2.5 p-4 bg-white/10 border border-[#0A84FF]/45 rounded-2xl" testID="desktop-member-detail">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[13px] text-white" :text="detailHeadline()" />
+          <Button title="Close Detail" @click="selectedMemberDetail.set(null)" />
+        </View>
+        <View :if="detailModels().length > 0" class="flex-row flex-wrap gap-2">
+          <View :for="tm in detailModels()" class="flex-row gap-2 items-center px-2.5 py-1 bg-white/10 rounded-xl">
+            <Text class="font-mono text-[#64D2FF] text-[11px]" :text="tm.model" />
+            <Text class="font-mono text-[11px] text-white/75" :text="`${tm.tokens} (${tm.share}%)`" />
+          </View>
+        </View>
+        <View :if="detailTrend().length > 0" class="flex-row gap-2 items-center justify-between px-3 py-1.5 bg-white/5 rounded-xl">
+          <View :for="day in detailTrend()" class="flex-1 flex-col items-center">
+            <Text class="font-mono text-[11px] text-white" :text="day.tokens" />
+            <Text class="font-mono text-[10px] text-white/55" :text="day.label" />
+          </View>
+        </View>
+        <View :if="detailAccounts().length > 0" class="flex-row flex-wrap gap-2">
+          <Text :for="acct in detailAccounts()" class="px-2.5 py-1 font-mono text-[#30D158] text-[11px] bg-white/5 rounded-xl" :text="`${acct.label} (${acct.provider.toUpperCase()} · ${acct.lastSyncStatus})`" />
+        </View>
+      </View>
+
       <View class="flex-col gap-2">
-        <View :for="m in aiMembers()" class="flex-row items-center justify-between px-4 py-3 bg-white/10 border border-white/15 rounded-2xl">
+        <Pressable :for="m in aiMembers()" class="flex-row items-center justify-between px-4 py-3 bg-white/10 border border-white/15 rounded-2xl" testID="desktop-lb-member" @click="openMemberDetail(m.id)">
           <View class="flex-row gap-3 items-center">
             <Text class="font-bold font-mono text-[#FFD60A] text-[14px]" :text="`#${m.rank}`" />
             <View class="flex-col">
@@ -505,7 +589,7 @@ onMount(() => {
             </View>
           </View>
           <Text class="font-mono text-[12px] text-white" :text="`24h ${m.tokens24h} (${m.cost24h}) · 7d ${m.tokens7d} · 30d ${m.tokens30d}`" />
-        </View>
+        </Pressable>
       </View>
     </View>
   </View>

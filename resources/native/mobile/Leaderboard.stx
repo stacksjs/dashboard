@@ -1,6 +1,7 @@
 {{-- Leaderboard.stx: Native iOS Team AI Leaderboard with 24h/7d/30d switcher, provider mix & live updates. --}}
 <script client>
 interface MobileRankMember {
+  id: number
   rank: number
   name: string
   githubHandle: string
@@ -15,6 +16,22 @@ interface MobileRankMember {
   tokens30d: string
   cost30d: string
   model: string
+}
+
+interface MobileMemberDetailAccount {
+  id: number
+  provider: string
+  connectionMode: 'cloud_api' | 'local_cli'
+  label: string
+  lastSyncStatus: 'pending' | 'ok' | 'error'
+}
+
+interface MobileMemberDetail {
+  window: '24h' | '7d' | '30d'
+  member: MobileRankMember
+  accounts: MobileMemberDetailAccount[]
+  dailyTrend: MobileTrendDay[]
+  modelBreakdown: MobileModelRow[]
 }
 
 interface MobileModelRow {
@@ -54,12 +71,28 @@ interface MobileBudgetStatus {
 const activeWindow = state<'24h' | '7d' | '30d'>('24h')
 const refreshing = state(false)
 const syncing = state(false)
+const sendingDigest = state(false)
 const hasAccounts = state(false)
 const connectedCount = state(0)
 const totalTokens = state('0')
 const totalCost = state('$0.00')
 const deltaText = state('Unlinked')
 const notice = state('')
+const noticeIsError = state(false)
+const selectedDetail = state<MobileMemberDetail | null>(null)
+const detailTitle = derived(() => {
+  const d = selectedDetail()
+  if (!d) return ''
+  return `#${d.member.rank} ${d.member.name} (${d.member.role})`
+})
+const detailTotals = derived(() => {
+  const d = selectedDetail()
+  if (!d) return ''
+  return `24h ${d.member.tokens24h} (${d.member.cost24h}) · 7d ${d.member.tokens7d} (${d.member.cost7d}) · 30d ${d.member.tokens30d} (${d.member.cost30d})`
+})
+const detailTrend = derived(() => (selectedDetail()?.dailyTrend ?? []).slice(-7))
+const detailModels = derived(() => (selectedDetail()?.modelBreakdown ?? []).slice(0, 4))
+const detailAccounts = derived(() => selectedDetail()?.accounts ?? [])
 const budget = state<MobileBudgetStatus | null>(null)
 const budgetStatus = derived(() => budget()?.status ?? 'ok')
 const budgetStatusLabel = derived(() => {
@@ -121,23 +154,69 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Prom
 async function syncCloudNow(): Promise<void> {
   syncing.set(true)
   notice.set('')
+  noticeIsError.set(false)
   try {
     const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
     const data = await res.json() as { ok?: boolean; synced?: number; error?: string }
     if (res.ok) {
-      notice.set(`Synced ${data.synced ?? 0} cloud account(s).`)
+      notice.set(`Synced ${data.synced ?? 0} account(s).`)
       await loadLeaderboard(activeWindow())
     }
     else {
+      noticeIsError.set(true)
       notice.set(data.error || 'Sync failed.')
     }
   }
   catch {
+    noticeIsError.set(true)
     notice.set('Offline: could not sync.')
   }
   finally {
     syncing.set(false)
   }
+}
+
+async function sendDigestNow(): Promise<void> {
+  sendingDigest.set(true)
+  notice.set('')
+  noticeIsError.set(false)
+  try {
+    const res = await fetch('/api/ai-leaderboard/digest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ window: activeWindow() }),
+    })
+    const data = await res.json().catch(() => ({})) as { ok?: boolean; target?: string; message?: string; error?: string }
+    if (res.ok && data.ok) {
+      notice.set(data.message || `Sent ${activeWindow()} digest (${data.target ?? 'webhook'}).`)
+    }
+    else {
+      noticeIsError.set(true)
+      notice.set(data.error || data.message || 'Configure a Digest Webhook in Settings first.')
+    }
+  }
+  catch {
+    noticeIsError.set(true)
+    notice.set('Offline: could not send digest.')
+  }
+  finally {
+    sendingDigest.set(false)
+  }
+}
+
+async function openMemberDetail(memberId: number): Promise<void> {
+  const c = (globalThis as any).craft
+  c?.haptics?.selection?.()
+  try {
+    const res = await fetch(`/api/ai-leaderboard/members/${memberId}?window=${activeWindow()}`, { cache: 'no-store' })
+    if (!res.ok) return
+    selectedDetail.set(await res.json() as MobileMemberDetail)
+  }
+  catch {}
+}
+
+function closeMemberDetail(): void {
+  selectedDetail.set(null)
 }
 
 onMount(() => {
@@ -198,8 +277,8 @@ onMount(() => {
         </Pressable>
       </View>
 
-      <View :if="notice()" class="px-3 py-2 bg-[#30D158]/15 rounded-xl">
-        <Text class="text-[#30D158] text-[13px]" :text="notice()" />
+      <View :if="notice()" :class="noticeIsError() ? 'px-3 py-2 bg-[#FF453A]/15 rounded-xl' : 'px-3 py-2 bg-[#30D158]/15 rounded-xl'">
+        <Text :class="noticeIsError() ? 'text-[#FF453A] text-[13px]' : 'text-[#30D158] text-[13px]'" :text="notice()" />
       </View>
 
       {{-- Team Totals Hero Card --}}
@@ -212,9 +291,14 @@ onMount(() => {
           <Text class="font-bold font-mono tabular-nums text-[36px] text-slate-900 dark:text-white" :text="totalTokens()" />
           <Text class="font-mono font-semibold tabular-nums text-[18px] text-slate-600 dark:text-white/75" :text="totalCost()" />
         </View>
-        <Pressable class="items-center justify-center px-4 min-h-[44px] bg-black/5 dark:bg-white/15 rounded-xl" @click="syncCloudNow()">
-          <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="syncing() ? 'Syncing Cloud APIs...' : 'Sync Cloud APIs Now'" />
-        </Pressable>
+        <View class="flex-row gap-2">
+          <Pressable class="flex-1 items-center justify-center px-4 min-h-[44px] bg-black/5 dark:bg-white/15 rounded-xl" @click="syncCloudNow()">
+            <Text class="font-semibold text-[14px] text-slate-900 dark:text-white" :text="syncing() ? 'Syncing...' : 'Sync Now'" />
+          </Pressable>
+          <Pressable class="flex-1 items-center justify-center px-4 min-h-[44px] bg-[#BF5AF2]/20 border border-[#BF5AF2]/35 rounded-xl" @click="sendDigestNow()" testID="mobile-lb-digest">
+            <Text class="font-semibold text-[#BF5AF2] text-[14px]" :text="sendingDigest() ? 'Sending...' : 'Send Digest'" />
+          </Pressable>
+        </View>
       </View>
 
       {{-- Monthly AI Spend Budget (30d) --}}
@@ -277,10 +361,47 @@ onMount(() => {
         </Pressable>
       </View>
 
+      {{-- Member 14-Day Drill-Down Panel --}}
+      <View :if="selectedDetail()" class="flex-col gap-3 p-4 bg-white/90 dark:bg-white/15 border border-[#0A84FF]/40 rounded-3xl" material="glass" testID="mobile-member-detail">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-bold text-[16px] text-slate-900 dark:text-white" :text="detailTitle()" />
+          <Pressable class="items-center justify-center px-3 min-h-[36px] bg-black/5 dark:bg-white/15 rounded-xl" @click="closeMemberDetail()">
+            <Text class="font-semibold text-[12px] text-slate-900 dark:text-white">Close</Text>
+          </Pressable>
+        </View>
+        <Text class="font-mono text-[12px] text-slate-600 dark:text-white/75" :text="detailTotals()" />
+        <View :if="detailModels().length > 0" class="flex-col gap-1.5">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Top Models</Text>
+          <View :for="tm in detailModels()" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
+            <Text class="font-mono text-[12px] text-slate-900 dark:text-white" :text="tm.model" />
+            <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`${tm.tokens} (${tm.share}%)`" />
+          </View>
+        </View>
+        <View :if="detailTrend().length > 0" class="flex-row gap-1.5 items-end justify-between pt-1">
+          <View :for="day in detailTrend()" class="flex-1 flex-col gap-0.5 items-center">
+            <Text class="font-mono text-[10px] text-slate-700 dark:text-white/80" :text="day.tokens" />
+            <Text class="font-mono text-[10px] text-slate-500 dark:text-white/55" :text="day.label" />
+          </View>
+        </View>
+        <View :if="detailAccounts().length > 0" class="flex-col gap-1">
+          <Text class="font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Connected Accounts</Text>
+          <View :for="acct in detailAccounts()" class="flex-row items-center justify-between px-3 py-1.5 bg-black/5 dark:bg-white/10 rounded-xl">
+            <Text class="text-[12px] text-slate-900 dark:text-white" :text="acct.label" />
+            <Text class="font-mono text-[#30D158] text-[11px]" :text="`${acct.provider.toUpperCase()} · ${acct.lastSyncStatus}`" />
+          </View>
+        </View>
+      </View>
+
       {{-- Ranked Team Standings --}}
       <View class="flex-col gap-2.5">
-        <Text class="px-1 font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Standings</Text>
-        <View :for="m in members()" class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20" material="glass">
+        <Text class="px-1 font-semibold text-[11px] text-slate-500 uppercase dark:text-white/60">Team Standings (Tap to Inspect)</Text>
+        <Pressable
+          :for="m in members()"
+          class="flex-col gap-2 p-4 bg-white/85 dark:bg-white/10 border border-black/10 rounded-3xl dark:border-white/20"
+          material="glass"
+          testID="mobile-lb-member"
+          @click="openMemberDetail(m.id)"
+        >
           <View class="flex-row items-center justify-between">
             <View class="flex-row gap-2.5 items-center">
               <Text class="font-bold font-mono text-[#FF9F0A] text-[16px]" :text="`#${m.rank}`" />
@@ -296,7 +417,7 @@ onMount(() => {
             <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`7d ${m.tokens7d}`" />
             <Text class="font-mono text-[12px] text-slate-600 dark:text-white/70" :text="`30d ${m.tokens30d}`" />
           </View>
-        </View>
+        </Pressable>
       </View>
     </View>
   </ScrollView>
