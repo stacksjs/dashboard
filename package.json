@@ -29,6 +29,7 @@
     "build:android": "./buddy build:android",
     "build:tvos": "bun app/Commands/BuildTvosCommand.ts",
     "ai:sync": "bun app/Desktop/SyncAiUsage.ts",
+    "ai:sync:bootstrap": "bun app/Desktop/SyncAiUsage.ts --bootstrap",
     "ai:sync:all": "bun app/Desktop/SyncAiUsage.ts --all",
     "ai:sync:watch": "bun app/Desktop/SyncAiUsage.ts --all --watch",
     "ai:sync:status": "bun app/Desktop/SyncAiUsage.ts --status",

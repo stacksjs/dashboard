@@ -17,12 +17,18 @@ import {
 } from './SyncConfig'
 
 export interface SyncCliArgs {
-  mode: 'single' | 'all' | 'status' | 'doctor' | 'remove' | 'install-agent' | 'uninstall-agent' | 'help'
+  mode: 'single' | 'all' | 'bootstrap' | 'status' | 'doctor' | 'remove' | 'install-agent' | 'uninstall-agent' | 'help'
   server: string
   accountId?: number
   provider?: string
   token?: string
   label?: string
+  member?: string
+  githubHandle?: string
+  role?: string
+  adminToken?: string
+  providers?: string[]
+  installAgent: boolean
   lookbackHours: number
   intervalSeconds: number
   dryRun: boolean
@@ -55,6 +61,7 @@ const USAGE_TEXT = [
   'Stacks Dashboard - Local AI Usage Sync (aggregate token counts only, never prompt text)',
   '',
   'Usage:',
+  '  bun run ai:sync:bootstrap -- --member "Glenn" [--github handle] [--server http://127.0.0.1:3280] [--admin-token <token>] [--providers claude,gemini] [--install-agent] [--dry-run]',
   '  bun run ai:sync -- --server http://127.0.0.1:3280 --account <id> --provider <claude|codex|gemini|openrouter|cursor> --token <sd_ai_...> [--save] [--hours 168] [--dry-run]',
   '  bun run ai:sync -- --all [--watch [seconds]] [--hours 168] [--dry-run]',
   '  bun run ai:sync -- --doctor',
@@ -63,6 +70,15 @@ const USAGE_TEXT = [
   '  bun run ai:sync -- --install-agent [--interval 300] [--hours 168]',
   '  bun run ai:sync -- --uninstall-agent',
 ].join('\n')
+
+const LOCAL_BOOTSTRAP_PROVIDERS = new Set(['claude', 'codex', 'gemini', 'cursor'])
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex CLI',
+  gemini: 'Antigravity / Gemini',
+  cursor: 'Cursor IDE',
+}
 
 function readFlagValue(argv: string[], flag: string): string | undefined {
   const idx = argv.indexOf(flag)
@@ -87,21 +103,48 @@ export function parseSyncCliArgs(argv: string[]): SyncCliArgs {
   const dryRun = argv.includes('--dry-run')
   const save = argv.includes('--save')
   const label = readFlagValue(argv, '--label')
+  const installAgent = argv.includes('--install-agent')
+  const member = readFlagValue(argv, '--member') || process.env.STACKS_AI_MEMBER || undefined
+  const githubHandle = readFlagValue(argv, '--github') || process.env.STACKS_AI_GITHUB || undefined
+  const role = readFlagValue(argv, '--role') || undefined
+  const adminToken = readFlagValue(argv, '--admin-token') || process.env.DASHBOARD_API_TOKEN || undefined
+  const providersRaw = readFlagValue(argv, '--providers')
+  const providers = providersRaw
+    ? providersRaw.split(',').map(p => p.trim()).filter(Boolean)
+    : undefined
 
   if (argv.includes('--help') || argv.includes('-h')) {
-    return { mode: 'help', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+    return { mode: 'help', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+  }
+  if (argv.includes('--bootstrap')) {
+    return {
+      mode: 'bootstrap',
+      server,
+      member,
+      githubHandle,
+      role,
+      adminToken,
+      providers,
+      installAgent,
+      lookbackHours,
+      intervalSeconds,
+      dryRun,
+      save,
+      watch,
+      configPath,
+    }
   }
   if (argv.includes('--status')) {
-    return { mode: 'status', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+    return { mode: 'status', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
   if (argv.includes('--doctor') || argv.includes('--probe')) {
-    return { mode: 'doctor', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+    return { mode: 'doctor', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
-  if (argv.includes('--install-agent')) {
-    return { mode: 'install-agent', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+  if (installAgent) {
+    return { mode: 'install-agent', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
   if (argv.includes('--uninstall-agent')) {
-    return { mode: 'uninstall-agent', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+    return { mode: 'uninstall-agent', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
   if (argv.includes('--remove')) {
     const removeRaw = readFlagValue(argv, '--remove') || ''
@@ -109,6 +152,7 @@ export function parseSyncCliArgs(argv: string[]): SyncCliArgs {
     return {
       mode: 'remove',
       server,
+      installAgent,
       lookbackHours,
       intervalSeconds,
       dryRun,
@@ -119,7 +163,7 @@ export function parseSyncCliArgs(argv: string[]): SyncCliArgs {
     }
   }
   if (argv.includes('--all')) {
-    return { mode: 'all', server, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
+    return { mode: 'all', server, installAgent, lookbackHours, intervalSeconds, dryRun, save, watch, configPath }
   }
 
   const accountRaw = readFlagValue(argv, '--account') || process.env.STACKS_AI_ACCOUNT_ID || ''
@@ -135,6 +179,7 @@ export function parseSyncCliArgs(argv: string[]): SyncCliArgs {
     provider,
     token: token || undefined,
     label,
+    installAgent,
     lookbackHours,
     intervalSeconds,
     dryRun,
@@ -259,6 +304,252 @@ async function syncAccountList(
   return { ok: allOk, results }
 }
 
+interface RemoteMemberRecord {
+  id: number
+  slug: string
+  name: string
+  githubHandle: string
+  role: string
+  accounts?: Array<{
+    id: number
+    provider: string
+    connectionMode: string
+    label: string
+  }>
+}
+
+async function runBootstrapOnboarding(
+  args: SyncCliArgs,
+  deps: SyncCliDeps,
+): Promise<{ exitCode: number; results?: SyncAccountResult[] }> {
+  const log = deps.log ?? console.log
+  const error = deps.error ?? console.error
+  const fetchImpl = deps.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init))
+  const parsedUrl = assertSafeUrl(args.server, true)
+
+  const diagnostics = (deps.diagnose ?? (() => diagnoseLocalAiCollectors()))()
+  const diagByProvider = new Map(diagnostics.map(d => [d.provider, d]))
+
+  let targetProviders: string[] = []
+  if (args.providers && args.providers.length > 0) {
+    for (const raw of args.providers) {
+      const normalized = normalizeAiProvider(raw)
+      if (!normalized || !LOCAL_BOOTSTRAP_PROVIDERS.has(normalized)) {
+        error(`Unsupported local bootstrap provider "${raw}". Supported: claude, codex, gemini, cursor.`)
+        return { exitCode: 1 }
+      }
+      if (!targetProviders.includes(normalized)) targetProviders.push(normalized)
+    }
+  }
+  else {
+    const withUsage = diagnostics.filter(d => d.tokens7d > 0).map(d => d.provider)
+    const withPaths = diagnostics.filter(d => d.existingPaths.length > 0).map(d => d.provider)
+    targetProviders = withUsage.length > 0 ? withUsage : withPaths
+  }
+
+  if (targetProviders.length === 0) {
+    log('No local Claude, Codex, Antigravity, or Cursor usage detected on this machine yet.')
+    log('Use Settings -> Connect AI Account for Cloud API keys, or pass --providers claude,gemini to register local sync ahead of time.')
+    return { exitCode: 0, results: [] }
+  }
+
+  const memberName = (args.member || '').trim()
+  if (!memberName) {
+    error('Provide your team member name or ID: bun run ai:sync:bootstrap -- --member "Glenn" [--github handle]')
+    return { exitCode: 1 }
+  }
+
+  if (args.dryRun) {
+    log(`Bootstrap dry run for "${memberName}" -> ${parsedUrl.origin}`)
+    for (const prov of targetProviders) {
+      const diag = diagByProvider.get(prov as LocalCollectorDiagnostic['provider'])
+      const summary = diag
+        ? `24h: ${formatCompactTokens(diag.tokens24h)} · 7d: ${formatCompactTokens(diag.tokens7d)}`
+        : 'ready'
+      log(`  - ${PROVIDER_DISPLAY_NAMES[prov] ?? prov} (${prov}) · ${summary}`)
+    }
+    return { exitCode: 0, results: [] }
+  }
+
+  const adminHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(args.adminToken ? { 'X-Dashboard-Token': args.adminToken } : {}),
+  }
+
+  // 1. Resolve existing team member (by id, slug, name, or githubHandle) or create one
+  const membersRes = await fetchImpl(`${parsedUrl.origin}/api/team-members`, {
+    method: 'GET',
+    headers: adminHeaders,
+  })
+  if (membersRes.status === 401) {
+    error('Server requires DASHBOARD_API_TOKEN. Pass --admin-token <token> or export DASHBOARD_API_TOKEN.')
+    return { exitCode: 1 }
+  }
+  if (!membersRes.ok) {
+    error(`Could not list team members (${membersRes.status}): ${await membersRes.text()}`)
+    return { exitCode: 1 }
+  }
+  const membersPayload = await membersRes.json() as { members?: RemoteMemberRecord[] }
+  const existingMembers = membersPayload.members ?? []
+  const needle = memberName.toLowerCase()
+  const githubNeedle = (args.githubHandle || '').trim().replace(/^@/, '').toLowerCase()
+
+  let member = existingMembers.find(m =>
+    String(m.id) === needle
+    || m.slug.toLowerCase() === needle
+    || m.name.toLowerCase() === needle
+    || (m.githubHandle && m.githubHandle.toLowerCase() === needle)
+    || (githubNeedle && m.githubHandle && m.githubHandle.toLowerCase() === githubNeedle),
+  )
+
+  if (!member) {
+    const createRes = await fetchImpl(`${parsedUrl.origin}/api/team-members`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: memberName,
+        githubHandle: args.githubHandle?.trim() || '',
+        role: args.role?.trim() || 'Engineer',
+      }),
+    })
+    if (!createRes.ok) {
+      error(`Could not create team member "${memberName}" (${createRes.status}): ${await createRes.text()}`)
+      return { exitCode: 1 }
+    }
+    const created = await createRes.json() as { member?: RemoteMemberRecord }
+    if (!created.member) {
+      error('Server did not return created team member record.')
+      return { exitCode: 1 }
+    }
+    member = created.member
+    log(`Created team member #${member.id} ${member.name}.`)
+  }
+  else {
+    log(`Matched team member #${member.id} ${member.name}.`)
+  }
+
+  // 2. Link or reuse local_cli accounts per target provider and save credentials (0600)
+  const existingConfig = loadSyncConfig(args.configPath)
+  const savedByProvider = new Map<string, SavedSyncAccount>()
+  if (existingConfig) {
+    for (const acct of existingConfig.accounts) {
+      savedByProvider.set(acct.provider, acct)
+    }
+  }
+  const remoteLocalAccounts = (member.accounts ?? []).filter(a => a.connectionMode === 'local_cli')
+  const accountsToSync: SavedSyncAccount[] = []
+
+  for (const prov of targetProviders) {
+    const remoteMatch = remoteLocalAccounts.find(a => a.provider === prov)
+    const localSaved = savedByProvider.get(prov)
+
+    if (remoteMatch && localSaved && localSaved.accountId === remoteMatch.id && localSaved.ingestToken) {
+      const saved = upsertSyncAccount(
+        {
+          serverUrl: parsedUrl.origin,
+          accountId: remoteMatch.id,
+          provider: prov,
+          ingestToken: localSaved.ingestToken,
+          label: remoteMatch.label || localSaved.label,
+          lookbackHours: args.lookbackHours,
+          intervalSeconds: args.intervalSeconds,
+        },
+        args.configPath,
+      )
+      const acct = saved.config.accounts.find(a => a.accountId === remoteMatch.id)!
+      accountsToSync.push(acct)
+      log(`Reusing ${prov} account #${remoteMatch.id} (token ${maskIngestToken(acct.ingestToken)}).`)
+      continue
+    }
+
+    if (remoteMatch) {
+      const rotRes = await fetchImpl(`${parsedUrl.origin}/api/ai-accounts/${remoteMatch.id}/rotate-token`, {
+        method: 'POST',
+        headers: adminHeaders,
+      })
+      if (!rotRes.ok) {
+        error(`Could not issue local ingest token for ${prov} account #${remoteMatch.id} (${rotRes.status}).`)
+        return { exitCode: 1 }
+      }
+      const rotBody = await rotRes.json() as { ingestToken?: string }
+      if (!rotBody.ingestToken) {
+        error(`Server did not return ingest token for ${prov} account #${remoteMatch.id}.`)
+        return { exitCode: 1 }
+      }
+      const saved = upsertSyncAccount(
+        {
+          serverUrl: parsedUrl.origin,
+          accountId: remoteMatch.id,
+          provider: prov,
+          ingestToken: rotBody.ingestToken,
+          label: remoteMatch.label,
+          lookbackHours: args.lookbackHours,
+          intervalSeconds: args.intervalSeconds,
+        },
+        args.configPath,
+      )
+      const acct = saved.config.accounts.find(a => a.accountId === remoteMatch.id)!
+      accountsToSync.push(acct)
+      log(`Linked existing ${prov} account #${remoteMatch.id} (token ${maskIngestToken(acct.ingestToken)} saved mode 0600).`)
+      continue
+    }
+
+    const label = `${member.name} · ${PROVIDER_DISPLAY_NAMES[prov] ?? prov}`
+    const linkRes = await fetchImpl(`${parsedUrl.origin}/api/ai-accounts`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        memberId: member.id,
+        provider: prov,
+        connectionMode: 'local_cli',
+        label,
+        config: { localAgentCollect: false },
+      }),
+    })
+    if (!linkRes.ok) {
+      error(`Could not connect ${prov} account (${linkRes.status}): ${await linkRes.text()}`)
+      return { exitCode: 1 }
+    }
+    const linkBody = await linkRes.json() as { account?: { id: number; label?: string }; ingestToken?: string }
+    if (!linkBody.account?.id || !linkBody.ingestToken) {
+      error(`Server did not return account ID and ingest token for ${prov}.`)
+      return { exitCode: 1 }
+    }
+    const saved = upsertSyncAccount(
+      {
+        serverUrl: parsedUrl.origin,
+        accountId: linkBody.account.id,
+        provider: prov,
+        ingestToken: linkBody.ingestToken,
+        label: linkBody.account.label || label,
+        lookbackHours: args.lookbackHours,
+        intervalSeconds: args.intervalSeconds,
+      },
+      args.configPath,
+    )
+    const acct = saved.config.accounts.find(a => a.accountId === linkBody.account!.id)!
+    accountsToSync.push(acct)
+    log(`Connected ${prov} account #${acct.accountId} (token ${maskIngestToken(acct.ingestToken)} saved mode 0600).`)
+  }
+
+  // 3. Push aggregate local counts immediately
+  const synced = await syncAccountList(parsedUrl.origin, accountsToSync, args.lookbackHours, false, deps)
+
+  // 4. Optionally install macOS LaunchAgent for automatic background sync
+  if (args.installAgent && synced.ok) {
+    const installed = installLaunchAgent({
+      configPath: args.configPath,
+      intervalSeconds: args.intervalSeconds,
+      lookbackHours: args.lookbackHours,
+      plistPath: deps.plistPath,
+      skipLaunchctl: deps.skipLaunchctl,
+    })
+    log(`${installed.note} (${installed.plistPath})`)
+  }
+
+  return { exitCode: synced.ok ? 0 : 1, results: synced.results }
+}
+
 export async function runSyncCli(argv: string[], deps: SyncCliDeps = {}): Promise<{ exitCode: number; results?: SyncAccountResult[] }> {
   const log = deps.log ?? console.log
   const error = deps.error ?? console.error
@@ -267,6 +558,10 @@ export async function runSyncCli(argv: string[], deps: SyncCliDeps = {}): Promis
   if (args.mode === 'help') {
     log(USAGE_TEXT)
     return { exitCode: 0 }
+  }
+
+  if (args.mode === 'bootstrap') {
+    return runBootstrapOnboarding(args, deps)
   }
 
   if (args.mode === 'doctor') {

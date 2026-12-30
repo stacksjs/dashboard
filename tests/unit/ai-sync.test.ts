@@ -280,4 +280,169 @@ describe('Local AI Sync Config, Multi-Provider Sync & macOS LaunchAgent', () => 
     expect(doctorLines.join('\n')).toContain('[OK] Antigravity / Gemini (gemini)')
     expect(doctorLines.join('\n')).toContain('gemini-4-neon-high')
   })
+
+  test('onboards a new team member end-to-end in one command with --bootstrap and stays idempotent on rerun', async () => {
+    const db = openDashboardDb(':memory:')
+    seedDashboardDatabase(db)
+    const adminToken = 'bootstrap-admin-secret-999'
+    const configPath = join(tmpRoot, 'bootstrap', 'sync.json')
+    const plistPath = join(tmpRoot, 'bootstrap', `${LAUNCH_AGENT_LABEL}.plist`)
+
+    const fakeDiags = [
+      {
+        provider: 'claude' as const,
+        name: 'Claude Code',
+        pathsChecked: ['/fake/.claude'],
+        existingPaths: ['/fake/.claude'],
+        recentFileCount: 2,
+        buckets24h: 1,
+        tokens24h: 150_000,
+        buckets7d: 1,
+        tokens7d: 150_000,
+        estimatedCost7dUsd: 1.5,
+        modelsDetected: ['claude-sonnet-4-6'],
+      },
+      {
+        provider: 'codex' as const,
+        name: 'OpenAI Codex CLI',
+        pathsChecked: ['/fake/.codex'],
+        existingPaths: [],
+        recentFileCount: 0,
+        buckets24h: 0,
+        tokens24h: 0,
+        buckets7d: 0,
+        tokens7d: 0,
+        estimatedCost7dUsd: 0,
+        modelsDetected: [],
+      },
+      {
+        provider: 'gemini' as const,
+        name: 'Antigravity / Gemini',
+        pathsChecked: ['/fake/.gemini/antigravity'],
+        existingPaths: ['/fake/.gemini/antigravity'],
+        recentFileCount: 1,
+        buckets24h: 1,
+        tokens24h: 220_000,
+        buckets7d: 1,
+        tokens7d: 220_000,
+        estimatedCost7dUsd: 0.9,
+        modelsDetected: ['gemini-4-neon-xhigh'],
+      },
+      {
+        provider: 'cursor' as const,
+        name: 'Cursor IDE',
+        pathsChecked: ['/fake/.cursor'],
+        existingPaths: [],
+        recentFileCount: 0,
+        buckets24h: 0,
+        tokens24h: 0,
+        buckets7d: 0,
+        tokens7d: 0,
+        estimatedCost7dUsd: 0,
+        modelsDetected: [],
+      },
+    ]
+
+    const apiFetch = (url: string, init: RequestInit) => handleDashboardApiRequest(
+      new Request(url, init),
+      db,
+      { adminToken },
+    )
+    const mockCollect = (provider: string) => [
+      sampleBucket(provider, provider === 'claude' ? 150_000 : 220_000),
+    ]
+
+    // 1. Dry-run previews detected providers without mutating config or server
+    const dryLogs: string[] = []
+    const dryRes = await runSyncCli([
+      '--bootstrap',
+      '--member', 'Avery',
+      '--server', 'http://127.0.0.1:3280',
+      '--dry-run',
+      '--config', configPath,
+    ], { diagnose: () => fakeDiags, log: l => dryLogs.push(l), error: l => dryLogs.push(l) })
+    expect(dryRes.exitCode).toBe(0)
+    expect(dryLogs.join('\n')).toContain('Bootstrap dry run for "Avery"')
+    expect(dryLogs.join('\n')).toContain('Claude Code')
+    expect(dryLogs.join('\n')).toContain('Antigravity / Gemini')
+    expect(existsSync(configPath)).toBe(false)
+
+    // 2. Fails cleanly with 401 guidance if server enforces DASHBOARD_API_TOKEN and token is omitted
+    const unauthErrs: string[] = []
+    const unauthRes = await runSyncCli([
+      '--bootstrap',
+      '--member', 'Avery',
+      '--server', 'http://127.0.0.1:3280',
+      '--config', configPath,
+    ], { diagnose: () => fakeDiags, fetchImpl: apiFetch, log: () => {}, error: l => unauthErrs.push(l) })
+    expect(unauthRes.exitCode).toBe(1)
+    expect(unauthErrs.join('\n')).toContain('DASHBOARD_API_TOKEN')
+
+    // 3. Full one-command bootstrap: creates member, links claude+gemini, saves 0600 config, syncs usage, installs agent
+    const bootLogs: string[] = []
+    const bootRes = await runSyncCli([
+      '--bootstrap',
+      '--member', 'Avery',
+      '--github', 'averydev',
+      '--role', 'Staff Engineer',
+      '--server', 'http://127.0.0.1:3280',
+      '--admin-token', adminToken,
+      '--install-agent',
+      '--config', configPath,
+    ], {
+      diagnose: () => fakeDiags,
+      collect: mockCollect,
+      fetchImpl: apiFetch,
+      plistPath,
+      skipLaunchctl: true,
+      log: l => bootLogs.push(l),
+      error: l => bootLogs.push(l),
+    })
+    expect(bootRes.exitCode).toBe(0)
+    expect(bootRes.results?.length).toBe(2)
+    expect(existsSync(configPath)).toBe(true)
+    expect(statSync(configPath).mode & 0o777).toBe(0o600)
+    expect(existsSync(plistPath)).toBe(true)
+
+    const savedCfg = loadSyncConfig(configPath)!
+    expect(savedCfg.accounts.map(a => a.provider).sort()).toEqual(['claude', 'gemini'])
+    // Raw secrets must never leak to stdout/stderr
+    const bootOut = bootLogs.join('\n')
+    expect(bootOut).not.toContain(adminToken)
+    for (const acct of savedCfg.accounts) {
+      expect(bootOut).not.toContain(acct.ingestToken)
+    }
+
+    // Verify Avery's synced usage now appears on the live Team AI Leaderboard
+    const lbRes = await handleDashboardApiRequest(
+      new Request('http://127.0.0.1:3280/api/ai-leaderboard?window=30d'),
+      db,
+    )
+    const lb = await lbRes.json() as { hasConnectedAccounts: boolean; members: Array<{ name: string; tokens30dRaw: number }> }
+    expect(lb.hasConnectedAccounts).toBe(true)
+    const avery = lb.members.find(m => m.name === 'Avery')
+    expect(avery?.tokens30dRaw).toBe(370_000)
+
+    // 4. Rerun is idempotent: matches existing member and reuses saved tokens without rotating or duplicating accounts
+    const rerunLogs: string[] = []
+    const rerunRes = await runSyncCli([
+      '--bootstrap',
+      '--member', 'Avery',
+      '--server', 'http://127.0.0.1:3280',
+      '--admin-token', adminToken,
+      '--config', configPath,
+    ], {
+      diagnose: () => fakeDiags,
+      collect: mockCollect,
+      fetchImpl: apiFetch,
+      log: l => rerunLogs.push(l),
+      error: l => rerunLogs.push(l),
+    })
+    expect(rerunRes.exitCode).toBe(0)
+    expect(rerunLogs.join('\n')).toContain('Matched team member')
+    expect(rerunLogs.join('\n')).toContain('Reusing claude account')
+    expect(rerunLogs.join('\n')).toContain('Reusing gemini account')
+    const afterCfg = loadSyncConfig(configPath)!
+    expect(afterCfg.accounts).toEqual(savedCfg.accounts)
+  })
 })

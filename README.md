@@ -71,6 +71,7 @@ Open `http://localhost:3000` for the wallboard and `http://localhost:3000/settin
 | `./buddy build:desktop` | Build the production macOS `.app` bundle |
 | `./buddy build:mobile` | Build both native iOS & Android mobile projects (`./buddy build:ios` / `./buddy build:android`) |
 | `bun run build:tvos` | Compile the Apple TV (tvOS) native STX bundle (`TV`, `TVPairing`) & manifest |
+| `bun run ai:sync:bootstrap -- --member "Name" --install-agent` | One-command workstation onboarding: auto-detect local AI CLIs, link & sync, and install LaunchAgent |
 | `bun run ai:sync -- ... --save` | Push local aggregate Claude / Codex / Antigravity / Cursor counts & save (`0600`) |
 | `bun run ai:sync:doctor` | Inspect local CLI log paths, parser health, and 7d aggregate counts (no prompts read) |
 | `bun run ai:sync:watch` | Continuously sync all saved local AI providers (`bun run ai:sync:install` for macOS LaunchAgent) |
@@ -114,7 +115,7 @@ app/
   Desktop/
     Agent.ts           # Embedded Bun API agent (1-to-1 route parity with routes/api.ts) for macOS desktop builds
     SyncConfig.ts      # Mode-0600 local sync profile (~/.config/stacks-dashboard/sync.json) & macOS LaunchAgent
-    SyncAiUsage.ts     # Local AI CLI sync (`--save`, `--all`, `--watch`, `--status`, `--doctor`, `--install-agent`)
+    SyncAiUsage.ts     # Local AI CLI sync (`--bootstrap`, `--save`, `--all`, `--watch`, `--status`, `--doctor`, `--install-agent`)
   Commands/            # Custom Buddy commands (BuildTvosCommand.ts, make:tile)
 resources/
   components/Dashboard/

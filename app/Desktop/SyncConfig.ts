@@ -113,15 +113,16 @@ export function upsertSyncAccount(
 ): { config: LocalSyncConfig; path: string } {
   assertSafeUrl(entry.serverUrl, true)
   const existing = loadSyncConfig(configPath)
+  const prev = existing?.accounts.find(a => a.accountId === entry.accountId)
   const now = new Date().toISOString()
   const accounts = (existing?.accounts ?? []).filter(a => a.accountId !== entry.accountId)
   accounts.push({
     accountId: entry.accountId,
     provider: entry.provider.trim().toLowerCase(),
     ingestToken: entry.ingestToken.trim(),
-    label: entry.label?.trim() || undefined,
+    label: entry.label?.trim() || prev?.label,
     enabled: true,
-    addedAt: now,
+    addedAt: prev?.addedAt ?? now,
   })
   accounts.sort((a, b) => a.accountId - b.accountId)
 
