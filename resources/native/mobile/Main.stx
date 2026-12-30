@@ -1,5 +1,12 @@
 {{-- Main.stx: Native iOS mobile Stacks Dashboard wallboard with single-column bento stack and adaptive Liquid Glass. --}}
 <script client>
+import {
+  getNativeServerLabel,
+  hydrateNativeConnection,
+  nativeApiFetch,
+  nativeEventSourceUrl,
+} from '../../functions/native-client'
+
 interface MobileLeaderboardMember {
   rank: number
   name: string
@@ -135,7 +142,7 @@ function applyAiLeaderboard(data: Record<string, any>): void {
 
 async function loadBoards(): Promise<void> {
   try {
-    const res = await fetch('/api/boards', { cache: 'no-store' })
+    const res = await nativeApiFetch('/api/boards')
     if (!res.ok) return
     const data = await res.json() as { boards?: MobileBoardSummary[] }
     if (Array.isArray(data.boards) && data.boards.length > 0) {
@@ -148,7 +155,7 @@ async function loadBoards(): Promise<void> {
 async function loadBoard(slug: string = activeBoard()): Promise<void> {
   activeBoard.set(slug)
   try {
-    const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/boards/${slug}`)
     if (!res.ok) return
     const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
     if (board.name) boardTitle.set(board.name)
@@ -218,7 +225,7 @@ async function loadBoard(slug: string = activeBoard()): Promise<void> {
         opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
       }
     }
-    statusText.set(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+    statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
   }
   catch {
     statusText.set('Offline · Cached')
@@ -228,9 +235,10 @@ async function loadBoard(slug: string = activeBoard()): Promise<void> {
 async function refreshAll(): Promise<void> {
   refreshing.set(true)
   try {
+    await hydrateNativeConnection()
     await loadBoards()
     await loadBoard(activeBoard())
-    const lbRes = await fetch('/api/ai-leaderboard?window=24h', { cache: 'no-store' })
+    const lbRes = await nativeApiFetch('/api/ai-leaderboard?window=24h')
     if (lbRes.ok) applyAiLeaderboard(await lbRes.json() as Record<string, any>)
   }
   catch {}
@@ -243,28 +251,33 @@ onMount(() => {
   tick()
   const clockIv = setInterval(tick, 1000)
   const syncIv = setInterval(() => { void loadBoard(activeBoard()) }, 30_000)
-  void refreshAll()
-
   let es: any = null
-  if (typeof EventSource === 'function') {
-    try {
-      es = new EventSource('/api/boards/studio/stream')
-      es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
-        try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
-        catch {}
-      })
-      es.addEventListener('tile.updated', () => {
-        void loadBoard(activeBoard())
-      })
-      es.addEventListener('board.updated', () => {
-        void loadBoards()
-        void loadBoard(activeBoard())
-      })
+  let cancelled = false
+
+  void hydrateNativeConnection().then(() => {
+    if (cancelled) return
+    void refreshAll()
+    if (typeof EventSource === 'function') {
+      try {
+        es = new EventSource(nativeEventSourceUrl('/api/boards/studio/stream'))
+        es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
+          try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
+          catch {}
+        })
+        es.addEventListener('tile.updated', () => {
+          void loadBoard(activeBoard())
+        })
+        es.addEventListener('board.updated', () => {
+          void loadBoards()
+          void loadBoard(activeBoard())
+        })
+      }
+      catch {}
     }
-    catch {}
-  }
+  })
 
   return () => {
+    cancelled = true
     clearInterval(clockIv)
     clearInterval(syncIv)
     es?.close?.()

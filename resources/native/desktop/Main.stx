@@ -1,5 +1,12 @@
 {{-- Main.stx: Native macOS AppKit Stacks HQ · LA Wallboard with live Team AI Leaderboard & Settings parity. --}}
 <script client>
+import {
+  getNativeServerLabel,
+  hydrateNativeConnection,
+  nativeApiFetch,
+  nativeEventSourceUrl,
+} from '../../functions/native-client'
+
 interface DesktopLeaderboardMember {
   id: number
   rank: number
@@ -218,7 +225,7 @@ function applyAiLeaderboard(data: Record<string, any>): void {
 
 async function loadBoards(): Promise<void> {
   try {
-    const res = await fetch('/api/boards', { cache: 'no-store' })
+    const res = await nativeApiFetch('/api/boards')
     if (!res.ok) return
     const data = await res.json() as { boards?: DesktopBoardSummary[] }
     if (Array.isArray(data.boards) && data.boards.length > 0) {
@@ -231,7 +238,7 @@ async function loadBoards(): Promise<void> {
 async function loadLeaderboard(win: '24h' | '7d' | '30d' = leaderboardWindow()): Promise<void> {
   leaderboardWindow.set(win)
   try {
-    const res = await fetch(`/api/ai-leaderboard?window=${win}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
     const data = await res.json() as Record<string, any>
     applyAiLeaderboard(data)
@@ -243,8 +250,12 @@ async function syncAiAccountsNow(): Promise<void> {
   syncingAi.set(true)
   modalNotice.set('')
   try {
-    const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
-    const data = await res.json().catch(() => ({})) as { synced?: number }
+    const res = await nativeApiFetch('/api/ai-leaderboard/sync', { method: 'POST' })
+    const data = await res.json().catch(() => ({})) as { synced?: number; error?: string }
+    if (!res.ok) {
+      modalNotice.set(data.error || 'Sync requires DASHBOARD_API_TOKEN in Settings.')
+      return
+    }
     await loadLeaderboard(leaderboardWindow())
     statusText.set(`AI Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
     modalNotice.set(`Synced ${data.synced ?? 0} account(s).`)
@@ -261,7 +272,7 @@ async function sendDigestNow(): Promise<void> {
   sendingDigest.set(true)
   modalNotice.set('')
   try {
-    const res = await fetch('/api/ai-leaderboard/digest', {
+    const res = await nativeApiFetch('/api/ai-leaderboard/digest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ window: leaderboardWindow() }),
@@ -284,7 +295,7 @@ async function sendDigestNow(): Promise<void> {
 
 async function openMemberDetail(memberId: number): Promise<void> {
   try {
-    const res = await fetch(`/api/ai-leaderboard/members/${memberId}?window=${leaderboardWindow()}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/ai-leaderboard/members/${memberId}?window=${leaderboardWindow()}`)
     if (!res.ok) return
     selectedMemberDetail.set(await res.json() as DesktopMemberDetail)
   }
@@ -294,7 +305,7 @@ async function openMemberDetail(memberId: number): Promise<void> {
 async function loadBoard(slug: string): Promise<void> {
   activeBoard.set(slug)
   try {
-    const res = await fetch(`/api/boards/${slug}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/boards/${slug}`)
     if (!res.ok) return
     const board = await res.json() as { name?: string; tiles?: Array<{ id?: number; tileKey?: string; title?: string; position?: string; type: string; data: Record<string, any> }> }
     if (board.name) boardTitle.set(board.name)
@@ -387,7 +398,7 @@ async function loadBoard(slug: string): Promise<void> {
         opsTelemetrySub.set(`${tile.data.diskPct ?? 0}% Disk · ${tile.data.uptimeHours ?? 0}h uptime`)
       }
     }
-    statusText.set(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
+    statusText.set(`${getNativeServerLabel()} · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
   }
   catch {
     statusText.set('Offline · Cached View')
@@ -415,36 +426,48 @@ async function toggleKeepAwake(): Promise<void> {
 onMount(() => {
   tick()
   const iv = setInterval(tick, 1000)
+  let es: any = null
+  let cancelled = false
+
+  const connectStream = () => {
+    es?.close?.()
+    if (typeof EventSource === 'function') {
+      try {
+        es = new EventSource(nativeEventSourceUrl('/api/boards/studio/stream'))
+        es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
+          try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
+          catch {}
+        })
+        es.addEventListener('tile.updated', () => {
+          void loadBoard(activeBoard())
+        })
+        es.addEventListener('board.updated', () => {
+          void loadBoards()
+          void loadBoard(activeBoard())
+        })
+      }
+      catch {}
+    }
+  }
+
+  void hydrateNativeConnection().then(() => {
+    if (cancelled) return
+    statusText.set(`Live · ${getNativeServerLabel()}`)
+    void loadBoards()
+    void loadBoard('studio')
+    void loadLeaderboard('24h')
+    connectStream()
+  })
+
   const syncIv = setInterval(() => {
     void loadBoard(activeBoard())
     if (leaderboardModalOpen()) void loadLeaderboard(leaderboardWindow())
   }, 30_000)
-  void loadBoards()
-  void loadBoard('studio')
-  void loadLeaderboard('24h')
-
-  let es: any = null
-  if (typeof EventSource === 'function') {
-    try {
-      es = new EventSource('/api/boards/studio/stream')
-      es.addEventListener('leaderboard.updated', (ev: MessageEvent) => {
-        try { applyAiLeaderboard(JSON.parse(String(ev.data)) as Record<string, any>) }
-        catch {}
-      })
-      es.addEventListener('tile.updated', () => {
-        void loadBoard(activeBoard())
-      })
-      es.addEventListener('board.updated', () => {
-        void loadBoards()
-        void loadBoard(activeBoard())
-      })
-    }
-    catch {}
-  }
 
   const c = (globalThis as any).craft
   void c?.desktop?.setKeepAwake?.(true, 'Stacks Dashboard Wallboard')
   return () => {
+    cancelled = true
     clearInterval(iv)
     clearInterval(syncIv)
     es?.close?.()

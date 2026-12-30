@@ -1,5 +1,11 @@
 {{-- Settings.stx: Native macOS AppKit Settings, Team Members, AI Account Connections & Apple TV Pairing. --}}
 <script client>
+import {
+  hydrateNativeConnection,
+  nativeApiFetch,
+  saveNativeConnection,
+} from '../../functions/native-client'
+
 interface DesktopAiAccount {
   id: number
   memberId: number
@@ -29,10 +35,24 @@ interface DesktopIntegration {
   lastError: string | null
 }
 
-const serverUrl = state('http://127.0.0.1:3280')
+interface DesktopLocalDoctor {
+  provider: string
+  name: string
+  detected: boolean
+  hasRecentUsage: boolean
+  tokens24h: string
+  tokens7d: string
+  estimatedCost7d: string
+}
+
+const serverUrl = state('')
+const apiTokenInput = state('')
+const hasStoredToken = state(false)
+const authLocked = state(false)
 const pairCode = state('')
 const notice = state('')
 const noticeIsError = state(false)
+const localDoctorLine = state('')
 
 const members = state<DesktopTeamMember[]>([])
 const accounts = state<DesktopAiAccount[]>([])
@@ -95,18 +115,44 @@ function goBackToWallboard(): void {
   c?.navigation?.back?.()
 }
 
+async function loadLocalDoctor(announce = false): Promise<void> {
+  try {
+    const res = await nativeApiFetch('/api/ai-accounts/local-doctor')
+    if (!res.ok) return
+    const data = await res.json() as { providers?: DesktopLocalDoctor[] }
+    const active = (data.providers ?? []).filter(d => d.hasRecentUsage)
+    if (active.length > 0) {
+      localDoctorLine.set(`Detected locally: ${active.map(d => `${d.name} ${d.tokens24h} (24h)`).join(' · ')}`)
+    }
+    else {
+      const found = (data.providers ?? []).filter(d => d.detected)
+      localDoctorLine.set(found.length > 0 ? `Detected folders: ${found.map(d => d.name).join(', ')} (0 recent tokens)` : 'No local CLI usage found on this Mac yet.')
+    }
+    if (announce) showNotice('Local AI tool scan complete.')
+  }
+  catch {
+    if (announce) showNotice('Could not scan local AI tools.', true)
+  }
+}
+
 async function loadTeamData(): Promise<void> {
   try {
     const [bRes, mRes, aRes, iRes] = await Promise.all([
-      fetch('/api/boards', { cache: 'no-store' }),
-      fetch('/api/team-members', { cache: 'no-store' }),
-      fetch('/api/ai-accounts', { cache: 'no-store' }),
-      fetch('/api/integrations', { cache: 'no-store' }),
+      nativeApiFetch('/api/boards'),
+      nativeApiFetch('/api/team-members'),
+      nativeApiFetch('/api/ai-accounts'),
+      nativeApiFetch('/api/integrations'),
     ])
     if (bRes.ok) {
       const bData = await bRes.json() as { boards?: DesktopBoardSummary[] }
       boards.set(bData.boards ?? [])
     }
+    if (mRes.status === 401 || aRes.status === 401 || iRes.status === 401) {
+      authLocked.set(true)
+      showNotice('Server requires DASHBOARD_API_TOKEN. Save it in Team Server Connection below.', true)
+      return
+    }
+    authLocked.set(false)
     if (mRes.ok) {
       const data = await mRes.json() as { members: DesktopTeamMember[] }
       members.set(data.members ?? [])
@@ -134,21 +180,59 @@ async function loadTeamData(): Promise<void> {
         budgetIntegrationId.set(null)
       }
     }
+    void loadLocalDoctor(false)
   }
   catch {
-    showNotice('Could not reach embedded Dashboard API', true)
+    showNotice('Could not reach Dashboard API', true)
   }
 }
 
+async function saveServerConnection(): Promise<void> {
+  try {
+    const tokenArg = apiTokenInput().trim() ? apiTokenInput().trim() : undefined
+    const saved = await saveNativeConnection(serverUrl(), tokenArg)
+    serverUrl.set(saved.serverUrl)
+    hasStoredToken.set(saved.hasToken)
+    apiTokenInput.set('')
+    const healthRes = await nativeApiFetch('/api/health')
+    if (!healthRes.ok) {
+      showNotice(`Saved server, but /api/health returned HTTP ${healthRes.status}.`, true)
+      return
+    }
+    await loadTeamData()
+    showNotice(saved.serverUrl ? `Connected to ${saved.serverUrl}.` : 'Using local embedded Dashboard agent.')
+  }
+  catch (err) {
+    showNotice(err instanceof Error ? err.message : 'Invalid server URL or unreachable server.', true)
+  }
+}
+
+async function clearServerToken(): Promise<void> {
+  const saved = await saveNativeConnection(serverUrl(), '')
+  hasStoredToken.set(saved.hasToken)
+  apiTokenInput.set('')
+  await loadTeamData()
+  showNotice('Cleared stored DASHBOARD_API_TOKEN from Keychain.')
+}
+
+async function resetServerConnection(): Promise<void> {
+  const saved = await saveNativeConnection('', '')
+  serverUrl.set(saved.serverUrl)
+  hasStoredToken.set(saved.hasToken)
+  apiTokenInput.set('')
+  await loadTeamData()
+  showNotice('Reset to local embedded Dashboard agent.')
+}
+
 async function testIntegration(id: number): Promise<void> {
-  const res = await fetch(`/api/integrations/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const res = await nativeApiFetch(`/api/integrations/${id}/test`, { method: 'POST' })
   const data = await res.json() as { ok?: boolean; message?: string; error?: string }
   await loadTeamData()
   showNotice(data.message || data.error || 'Integration check complete.', !data.ok)
 }
 
 async function removeIntegration(id: number): Promise<void> {
-  const res = await fetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  const res = await nativeApiFetch(`/api/integrations/${id}`, { method: 'DELETE' })
   if (res.ok) {
     await loadTeamData()
     showNotice('Integration removed.')
@@ -162,7 +246,7 @@ async function saveIntegration(): Promise<void> {
     showNotice('Enter a secret, token, or webhook URL first.', true)
     return
   }
-  const res = await fetch('/api/integrations', {
+  const res = await nativeApiFetch('/api/integrations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -192,7 +276,7 @@ async function createBoard(): Promise<void> {
   }
   const cols = Math.max(1, Math.min(12, Number.parseInt(newBoardCols(), 10) || 5))
   const rows = Math.max(1, Math.min(12, Number.parseInt(newBoardRows(), 10) || 4))
-  const res = await fetch('/api/boards', {
+  const res = await nativeApiFetch('/api/boards', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, columns: cols, rows }),
@@ -208,7 +292,7 @@ async function createBoard(): Promise<void> {
 }
 
 async function removeBoard(slug: string): Promise<void> {
-  const res = await fetch(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
+  const res = await nativeApiFetch(`/api/boards/${encodeURIComponent(slug)}`, { method: 'DELETE' })
   const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
   if (!res.ok) {
     showNotice(data.error || 'Could not delete board.', true)
@@ -224,7 +308,7 @@ async function addMember(): Promise<void> {
     showNotice('Enter a team member name first.', true)
     return
   }
-  const res = await fetch('/api/team-members', {
+  const res = await nativeApiFetch('/api/team-members', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -275,7 +359,7 @@ async function saveEditedMember(): Promise<void> {
     showNotice('Member name is required.', true)
     return
   }
-  const res = await fetch(`/api/team-members/${current.id}`, {
+  const res = await nativeApiFetch(`/api/team-members/${current.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -301,7 +385,7 @@ async function removeSelectedMember(): Promise<void> {
     showNotice('Keep at least one team member on the leaderboard.', true)
     return
   }
-  const res = await fetch(`/api/team-members/${current.id}`, { method: 'DELETE' })
+  const res = await nativeApiFetch(`/api/team-members/${current.id}`, { method: 'DELETE' })
   if (!res.ok) {
     showNotice('Could not remove team member.', true)
     return
@@ -322,7 +406,7 @@ async function saveBudget(): Promise<void> {
     showNotice('Alert threshold must be 1% to 100%.', true)
     return
   }
-  const res = await fetch('/api/integrations', {
+  const res = await nativeApiFetch('/api/integrations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -343,7 +427,7 @@ async function saveBudget(): Promise<void> {
 async function clearBudget(): Promise<void> {
   const id = budgetIntegrationId()
   if (id === null) return
-  const res = await fetch(`/api/integrations/${id}`, { method: 'DELETE' })
+  const res = await nativeApiFetch(`/api/integrations/${id}`, { method: 'DELETE' })
   if (res.ok) {
     budgetIntegrationId.set(null)
     budgetMonthlyUsd.set('')
@@ -355,7 +439,7 @@ async function clearBudget(): Promise<void> {
 
 async function connectAccount(): Promise<void> {
   syncCommand.set('')
-  const res = await fetch('/api/ai-accounts', {
+  const res = await nativeApiFetch('/api/ai-accounts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -382,21 +466,21 @@ async function connectAccount(): Promise<void> {
 }
 
 async function testAccount(id: number): Promise<void> {
-  const res = await fetch(`/api/ai-accounts/${id}/test`, { method: 'POST', cache: 'no-store' })
+  const res = await nativeApiFetch(`/api/ai-accounts/${id}/test`, { method: 'POST' })
   const data = await res.json() as { ok?: boolean; message?: string; error?: string }
   await loadTeamData()
   showNotice(data.message || data.error || 'Credential check complete.', !data.ok)
 }
 
 async function syncAccount(id: number): Promise<void> {
-  const res = await fetch(`/api/ai-accounts/${id}/sync`, { method: 'POST', cache: 'no-store' })
+  const res = await nativeApiFetch(`/api/ai-accounts/${id}/sync`, { method: 'POST' })
   const data = await res.json() as { ok?: boolean; inserted?: number; error?: string }
   await loadTeamData()
   showNotice(data.ok ? (data.error || `Synced ${data.inserted ?? 0} usage bucket(s).`) : (data.error || 'Sync failed.'), !data.ok)
 }
 
 async function rotateToken(id: number): Promise<void> {
-  const res = await fetch(`/api/ai-accounts/${id}/rotate-token`, { method: 'POST', cache: 'no-store' })
+  const res = await nativeApiFetch(`/api/ai-accounts/${id}/rotate-token`, { method: 'POST' })
   const data = await res.json() as { ok?: boolean; syncCommand?: string; error?: string }
   if (data.ok && data.syncCommand) {
     syncCommand.set(data.syncCommand)
@@ -408,7 +492,7 @@ async function rotateToken(id: number): Promise<void> {
 }
 
 async function disconnectAccount(id: number): Promise<void> {
-  const res = await fetch(`/api/ai-accounts/${id}`, { method: 'DELETE' })
+  const res = await nativeApiFetch(`/api/ai-accounts/${id}`, { method: 'DELETE' })
   if (res.ok) {
     await loadTeamData()
     showNotice('AI account disconnected.')
@@ -433,7 +517,7 @@ async function confirmTvPairing(): Promise<void> {
   const code = pairCode().trim().toUpperCase()
   if (!code) return
   try {
-    const res = await fetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
+    const res = await nativeApiFetch(`/api/tv/pair/${encodeURIComponent(code)}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ boardSlug: 'studio' }),
@@ -447,7 +531,11 @@ async function confirmTvPairing(): Promise<void> {
 }
 
 onMount(() => {
-  void loadTeamData()
+  void hydrateNativeConnection().then((conn) => {
+    serverUrl.set(conn.serverUrl)
+    hasStoredToken.set(conn.hasToken)
+    void loadTeamData()
+  })
 })
 </script>
 
@@ -486,7 +574,11 @@ onMount(() => {
 
     {{-- Connect AI Account Card --}}
     <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[12px] text-white/60 uppercase">Connect AI Account (AES-256-GCM Encrypted)</Text>
+      <View class="flex-row items-center justify-between">
+        <Text class="font-semibold text-[12px] text-white/60 uppercase">Connect AI Account (AES-256-GCM Encrypted)</Text>
+        <Button title="Scan Local CLI" @click="loadLocalDoctor(true)" />
+      </View>
+      <Text :if="localDoctorLine()" class="font-mono text-[#30D158] text-[11px]" :text="localDoctorLine()" testID="desktop-local-doctor" />
       <View class="flex-row flex-wrap gap-2 items-center">
         <Button :title="aiProvider() === 'claude' ? '● Claude' : 'Claude'" @click="aiProvider.set('claude')" />
         <Button :title="aiProvider() === 'codex' ? '● Codex / ChatGPT' : 'Codex / ChatGPT'" @click="aiProvider.set('codex')" />
@@ -587,10 +679,19 @@ onMount(() => {
       </View>
     </View>
 
-    {{-- Server URL & Apple TV Pairing --}}
-    <View class="flex-col gap-2 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
-      <Text class="font-semibold text-[12px] text-slate-400 uppercase">Dashboard Server URL</Text>
-      <TextInput :value="serverUrl()" @input="serverUrl.set(extractText($event))" placeholder="http://127.0.0.1:3280" />
+    {{-- Server URL, Keychain Admin Token & Apple TV Pairing --}}
+    <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass" testID="desktop-server-card">
+      <View class="flex-row items-center justify-between">
+        <Text class="font-semibold text-[12px] text-slate-400 uppercase">Team Server Connection &amp; Admin Token</Text>
+        <Text :class="authLocked() ? 'font-mono text-[11px] text-[#FF9F0A]' : hasStoredToken() ? 'font-mono text-[11px] text-[#30D158]' : 'font-mono text-[11px] text-white/60'" :text="authLocked() ? 'Admin Token Required' : hasStoredToken() ? 'Token Stored in Keychain' : 'Local / Open Access'" />
+      </View>
+      <TextInput :value="serverUrl()" @input="serverUrl.set(extractText($event))" placeholder="Blank = embedded agent, or https://dash.stacksjs.com" testID="desktop-server-url" />
+      <TextInput :value="apiTokenInput()" @input="apiTokenInput.set(extractText($event))" placeholder="Optional DASHBOARD_API_TOKEN (saved to Keychain)" secureTextEntry="true" testID="desktop-api-token" />
+      <View class="flex-row gap-2">
+        <Button title="Save &amp; Test" @click="saveServerConnection()" />
+        <Button :if="hasStoredToken()" title="Clear Token" @click="clearServerToken()" />
+        <Button :if="serverUrl()" title="Reset to Local" @click="resetServerConnection()" />
+      </View>
     </View>
     <View class="flex-col gap-3 p-4 bg-white/10 border border-white/15 rounded-2xl" material="glass">
       <Text class="font-semibold text-[12px] text-slate-400 uppercase">Pair Apple TV (6-Character Code)</Text>

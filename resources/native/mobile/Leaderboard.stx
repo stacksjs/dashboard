@@ -1,5 +1,11 @@
 {{-- Leaderboard.stx: Native iOS Team AI Leaderboard with 24h/7d/30d switcher, provider mix & live updates. --}}
 <script client>
+import {
+  hydrateNativeConnection,
+  nativeApiFetch,
+  nativeEventSourceUrl,
+} from '../../functions/native-client'
+
 interface MobileRankMember {
   id: number
   rank: number
@@ -139,7 +145,7 @@ async function loadLeaderboard(win: '24h' | '7d' | '30d' = activeWindow()): Prom
   activeWindow.set(win)
   refreshing.set(true)
   try {
-    const res = await fetch(`/api/ai-leaderboard?window=${win}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/ai-leaderboard?window=${win}`)
     if (!res.ok) return
     applyPayload(await res.json() as Record<string, any>)
   }
@@ -156,7 +162,7 @@ async function syncCloudNow(): Promise<void> {
   notice.set('')
   noticeIsError.set(false)
   try {
-    const res = await fetch('/api/ai-leaderboard/sync', { method: 'POST', cache: 'no-store' })
+    const res = await nativeApiFetch('/api/ai-leaderboard/sync', { method: 'POST' })
     const data = await res.json() as { ok?: boolean; synced?: number; error?: string }
     if (res.ok) {
       notice.set(`Synced ${data.synced ?? 0} account(s).`)
@@ -181,7 +187,7 @@ async function sendDigestNow(): Promise<void> {
   notice.set('')
   noticeIsError.set(false)
   try {
-    const res = await fetch('/api/ai-leaderboard/digest', {
+    const res = await nativeApiFetch('/api/ai-leaderboard/digest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ window: activeWindow() }),
@@ -208,7 +214,7 @@ async function openMemberDetail(memberId: number): Promise<void> {
   const c = (globalThis as any).craft
   c?.haptics?.selection?.()
   try {
-    const res = await fetch(`/api/ai-leaderboard/members/${memberId}?window=${activeWindow()}`, { cache: 'no-store' })
+    const res = await nativeApiFetch(`/api/ai-leaderboard/members/${memberId}?window=${activeWindow()}`)
     if (!res.ok) return
     selectedDetail.set(await res.json() as MobileMemberDetail)
   }
@@ -220,21 +226,26 @@ function closeMemberDetail(): void {
 }
 
 onMount(() => {
-  void loadLeaderboard('24h')
   const iv = setInterval(() => { void loadLeaderboard(activeWindow()) }, 30_000)
-
   let es: any = null
-  if (typeof EventSource === 'function') {
-    try {
-      es = new EventSource('/api/boards/studio/stream')
-      es.addEventListener('leaderboard.updated', () => {
-        void loadLeaderboard(activeWindow())
-      })
+  let cancelled = false
+
+  void hydrateNativeConnection().then(() => {
+    if (cancelled) return
+    void loadLeaderboard('24h')
+    if (typeof EventSource === 'function') {
+      try {
+        es = new EventSource(nativeEventSourceUrl('/api/boards/studio/stream'))
+        es.addEventListener('leaderboard.updated', () => {
+          void loadLeaderboard(activeWindow())
+        })
+      }
+      catch {}
     }
-    catch {}
-  }
+  })
 
   return () => {
+    cancelled = true
     clearInterval(iv)
     es?.close?.()
   }
