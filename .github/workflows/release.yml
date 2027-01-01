@@ -4,40 +4,167 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and publish (e.g. v1.0.0-rc.2)
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  macos:
+    name: Build macOS desktop installer
+    runs-on: macos-15
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
 
-      - name: Extract release notes
-        id: notes
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          if grep -q "^## ${TAG}" CHANGELOG.md 2>/dev/null; then
-            awk "/^## ${TAG}/{flag=1; next} /^## v/{flag=0} flag" CHANGELOG.md > release_notes.md
-          else
-            echo "Release ${TAG}" > release_notes.md
-          fi
-          if echo "${TAG}" | grep -qE -- '-(alpha|beta|rc)'; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      - name: Create GitHub Release
+      - name: Setup Pantry
+        id: signing
+        uses: pantry-pm/pantry/packages/action@e9b3c9baf80a75c2650f0bb5dbf509158d874811 # v0.11.240
+        with:
+          version: '0.11.240'
+          install: 'false'
+          apple-signing: auto
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_APPLICATION_CERTIFICATE: ${{ secrets.APPLE_APPLICATION_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Install Dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Package macOS Desktop DMG
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          DESKTOP_SIGNING_IDENTITY: ${{ steps.signing.outputs.apple-signing-identity }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          FLAGS="--title ${TAG} --notes-file release_notes.md"
-          if [ "${{ steps.notes.outputs.prerelease }}" = "true" ]; then
-            FLAGS="${FLAGS} --prerelease"
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            *[!a-zA-Z0-9._+-]*|'') exit 1 ;;
+          esac
+          if [ -n "${DESKTOP_SIGNING_IDENTITY:-}" ]; then
+            export DESKTOP_DISTRIBUTION=developer-id
           fi
-          gh release view "${TAG}" >/dev/null 2>&1 || gh release create "${TAG}" ${FLAGS}
+          bun run build:desktop
+          APP_DIR="storage/framework/desktop/macos"
+          APP="$APP_DIR/Stacks Dashboard.app"
+          VERSION="${RELEASE_TAG#v}"
+          OUT_DIR="$APP_DIR/release"
+          DMG="$OUT_DIR/Stacks-Dashboard-${VERSION}-darwin-arm64.dmg"
+          mkdir -p "$OUT_DIR"
+
+          codesign --verify --deep --strict "$APP"
+
+          hdiutil create \
+            -volname "Stacks Dashboard" \
+            -srcfolder "$APP" \
+            -ov \
+            -format UDZO \
+            "$DMG"
+
+          if [ -n "${DESKTOP_SIGNING_IDENTITY:-}" ]; then
+            codesign --force --timestamp --sign "$DESKTOP_SIGNING_IDENTITY" "$DMG"
+          fi
+
+          if [ -n "${DESKTOP_SIGNING_IDENTITY:-}" ] && [ -n "${APP_STORE_CONNECT_API_KEY_ID:-}" ] && [ -n "${APP_STORE_CONNECT_ISSUER_ID:-}" ] && [ -n "${APP_STORE_CONNECT_PRIVATE_KEY:-}" ]; then
+            KEY_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/asc-notary-XXXXXX.p8")"
+            chmod 600 "$KEY_FILE"
+            trap 'rm -f "$KEY_FILE"' EXIT
+            printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
+            xcrun notarytool submit "$DMG" \
+              --key "$KEY_FILE" \
+              --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+              --issuer "$APP_STORE_CONNECT_ISSUER_ID" \
+              --wait
+            xcrun stapler staple "$DMG"
+            xcrun stapler validate "$DMG"
+          fi
+
+          ls -lh "$OUT_DIR"
+
+      - name: Upload macOS Installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: storage/framework/desktop/macos/release/Stacks-Dashboard-*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish Pantry & GitHub Release
+    needs: [macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Select release tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            *[!a-zA-Z0-9._+-]*|'') exit 1 ;;
+          esac
+          REVISION="$(git rev-parse --verify "${RELEASE_TAG}^{commit}" 2>/dev/null || git rev-parse HEAD)"
+          printf 'tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'revision=%s\n' "$REVISION" >> "$GITHUB_OUTPUT"
+
+      - name: Download macOS Installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-macos
+          path: release
+
+      - name: Locate macOS Installer
+        id: macos_artifact
+        run: |
+          set -euo pipefail
+          DMG="$(find release -maxdepth 1 -type f -name 'Stacks-Dashboard-*.dmg' | sort | head -n 1)"
+          test -s "$DMG"
+          printf 'dmg=%s\n' "$DMG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release & Pantry Marketplace
+        uses: pantry-pm/pantry/packages/action@e9b3c9baf80a75c2650f0bb5dbf509158d874811 # v0.11.240
+        with:
+          version: '0.11.240'
+          install: 'false'
+          token: ${{ secrets.PANTRY_TOKEN }}
+          release: 'true'
+          release-tag: ${{ steps.tag.outputs.tag }}
+          release-files: release/*
+          release-checksums: 'true'
+          release-changelog: auto
+          release-attach-changelog: section
+          release-pantry: 'true'
+          release-pantry-domain: github.com/stacksjs/dashboard
+          release-pantry-artifact: ${{ steps.macos_artifact.outputs.dmg }}
+          release-pantry-platform: darwin-arm64
+          release-source-revision: ${{ steps.tag.outputs.revision }}
+          release-token: ${{ secrets.GITHUB_TOKEN }}
