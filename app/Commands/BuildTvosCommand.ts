@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import type { TvosMobileConfig } from '@stacksjs/types'
 import { mkdirSync, watch, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -15,7 +16,7 @@ export interface TvosBuildResult {
 }
 
 export async function buildTvosBundle(root = process.cwd()): Promise<TvosBuildResult> {
-  const tvos = mobileConfig.tvos
+  const tvos: TvosMobileConfig | undefined = mobileConfig.tvos
   if (!tvos)
     throw new Error('config/mobile.ts does not declare a tvos configuration block.')
 

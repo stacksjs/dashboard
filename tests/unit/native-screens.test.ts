@@ -296,24 +296,60 @@ describe('Native Screens Compilation & Parity (macOS Desktop, iOS Mobile, Apple 
     }
   }, 15_000)
 
-  test('config/mobile.ts configures ios, android, and tvos native screens cleanly', async () => {
-    const mod = await import('../../config/mobile')
-    const cfg = mod.default
-    expect(cfg.ios.renderer).toBe('native')
-    expect(cfg.ios.nativeScreensDir).toBe('resources/native/mobile')
-    expect(cfg.ios.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
-    expect(cfg.ios.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
-    expect(cfg.android?.renderer).toBe('native')
-    expect(cfg.android?.nativeScreensDir).toBe('resources/native/mobile')
-    expect(cfg.android?.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
-    expect(cfg.android?.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
+  test('config/mobile.ts and config/desktop.ts resolve ios, android, macos, and tvos cleanly via Stacks defaults', async () => {
+    const [{ default: cfg }, { resolveIosMobileConfig, resolveAndroidMobileConfig }, { loadMacosDesktop }] = await Promise.all([
+      import('../../config/mobile'),
+      import('@stacksjs/mobile'),
+      import('@stacksjs/desktop-build'),
+    ])
+
+    const inferredMobile = {
+      appName: 'Dashboard',
+      slug: 'dashboard',
+      version: '1.0.0',
+      appIcon: 'resources/assets/images/app-icon.png',
+      nativeScreensDir: 'resources/native/mobile',
+    }
+    const ios = resolveIosMobileConfig(cfg, { inferred: inferredMobile })
+    const android = resolveAndroidMobileConfig(cfg, { inferred: inferredMobile })
+    const macos = await loadMacosDesktop(ROOT, '1.0.0')
+
+    expect(ios.appName).toBe('Stacks Dashboard')
+    expect(ios.bundleId).toBe('com.stacksjs.dashboard.ios')
+    expect(ios.renderer).toBe('native')
+    expect(ios.appearance).toBe('system')
+    expect(ios.appIcon).toBe('resources/assets/images/app-icon.png')
+    expect(ios.nativeScreensDir).toBe('resources/native/mobile')
+    expect(ios.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(ios.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
+    expect(ios.capabilities?.clipboard).toBe(true)
+    expect(ios.capabilities?.haptics).toBe(true)
+
+    expect(android.appName).toBe('Stacks Dashboard')
+    expect(android.packageName).toBe('com.stacksjs.dashboard')
+    expect(android.renderer).toBe('native')
+    expect(android.minSdk).toBe(26)
+    expect(android.targetSdk).toBe(35)
+    expect(android.nativeScreensDir).toBe('resources/native/mobile')
+    expect(android.nativeScreens).toEqual({ '/': 'Main', '/leaderboard': 'Leaderboard', '/settings': 'Settings' })
+    expect(android.tabs?.map(t => t.id)).toEqual(['/', '/leaderboard', '/settings'])
+
+    expect(macos?.appName).toBe('Stacks Dashboard')
+    expect(macos?.bundleId).toBe('com.stacksjs.dashboard')
+    expect(macos?.minimumSystemVersion).toBe('13.0')
+    expect(macos?.icon).toBe('resources/assets/images/app-icon.png')
+    expect(macos?.nativeScreensDir).toBe('resources/native/desktop')
+    expect(macos?.nativeScreens).toEqual(['Main', 'Settings'])
+    expect(macos?.initialScreen).toBe('Main')
+    expect(macos?.window?.titlebarStyle).toBe('transparent')
+
     expect(cfg.tvos?.nativeScreensDir).toBe('resources/native/tv')
     expect(cfg.tvos?.nativeScreens).toEqual({ TV: 'TV', TVPairing: 'TVPairing' })
 
-    // Verify Craft 0.0.618+ is installed for iOS Find My-style Liquid Glass tab bar drag-to-switch & Rex desktop parity
+    // Verify Craft 0.0.625+ is installed for iOS Find My-style Liquid Glass tab bar drag-to-switch & Rex desktop parity
     const craftPkg = JSON.parse(readFileSync(resolve(ROOT, 'node_modules/craft-native/package.json'), 'utf8')) as { version: string }
     const [major = 0, minor = 0, patch = 0] = craftPkg.version.split('.').map(n => Number.parseInt(n, 10))
-    expect(major > 0 || minor > 0 || patch >= 618).toBe(true)
+    expect(major > 0 || minor > 0 || patch >= 625).toBe(true)
 
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'))
     expect(pkg.scripts['dev:mobile']).toBeDefined()
